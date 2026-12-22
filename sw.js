@@ -1,6 +1,6 @@
 // Offline app shell: every file the app needs is cached on first visit,
 // then always served from the cache (no network needed).
-const CACHE = 'carry-on-v10';
+const CACHE = 'carry-on-v11';
 const FILES = ['./', './index.html', './manifest.webmanifest', './sw.js', './icon-180.png', './icon-192.png', './icon-512.png', './favicon.png'];
 
 self.addEventListener('install', e => {

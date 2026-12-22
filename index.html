@@ -78,7 +78,16 @@
   #empty { display:none; padding:14vh var(--gutter) 0; max-width:620px; }
   #empty h1 { font-family:var(--serif); font-weight:400; font-size:clamp(32px,4vw,44px); line-height:1.1; margin:0 0 16px; }
   #empty p { color:var(--muted); line-height:1.55; margin:0 0 14px; }
-  #empty .btn { margin-top:12px; }
+  #empty .acts { margin-top:12px; }
+  #installBanner { margin:0 var(--gutter) 24px; padding:18px 20px; background:var(--panel); border-left:3px solid var(--sage); border-radius:3px; }
+  #installBanner[hidden] { display:none; }
+  #installBanner p { margin:0; line-height:1.55; color:var(--text); font-size:15px; }
+  .help h3 { font-family:var(--serif); font-weight:400; font-size:22px; margin:30px 0 8px; }
+  .help h3:first-of-type { margin-top:18px; }
+  .help ol, .help ul { margin:0; padding-left:22px; color:var(--text); line-height:1.6; font-size:15px; }
+  .help li { margin:5px 0; }
+  .help li::marker { color:var(--muted); }
+  .help p { color:var(--muted); line-height:1.55; font-size:15px; margin:8px 0; }
 
   /* sheets */
   .modal { position:fixed; inset:0; z-index:50; background:rgba(14,17,21,.72); display:none;
@@ -176,6 +185,7 @@
   <div class="mark">Carry-on</div>
   <div class="spacer"></div>
   <input id="search" type="search" placeholder="Search" autocomplete="off" aria-label="Search your library">
+  <button class="link" id="helpBtn">Help</button>
   <button class="link" id="addBtn">Add videos</button>
 </header>
 
@@ -193,13 +203,18 @@
   </div>
 </section>
 
+<div id="installBanner" hidden>
+  <p><b>Install Carry-on to use it offline.</b> In Safari, tap Share, then Add to Home Screen. Then always open it from the Home Screen icon. This Safari tab keeps a separate, empty library.</p>
+  <div class="acts" style="margin:12px 0 0"><button class="btn btn-quiet" id="installHow">Show me how</button><button class="btn btn-quiet" id="installHide">Hide</button></div>
+</div>
+
 <main id="rows"></main>
 
 <section id="empty">
   <h1>Nothing on the shelf yet.</h1>
   <p>Add videos from the Files app or Photos. Each one is copied into this app on your iPad, so it plays in airplane mode. Episodes named like <i>Show.S01E02.mp4</i> are grouped by show automatically.</p>
   <p>MP4, M4V and MOV files play here. MKV and AVI usually don't, so convert those to MP4 first.</p>
-  <button class="btn btn-primary" onclick="openImport()">Add videos</button>
+  <div class="acts"><button class="btn btn-primary" onclick="openImport()">Add videos</button><button class="btn btn-quiet" onclick="openHelp()">How it works</button></div>
 </section>
 
 <footer id="footer"></footer>
@@ -235,6 +250,60 @@
         </div>
         <div class="acts"><button class="btn btn-danger" id="dDelete">Delete from this iPad</button></div>
       </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="help">
+  <div class="sheet">
+    <button class="close" onclick="closeModal('help')">Close</button>
+    <div class="pad help">
+      <h2>How to use Carry-on</h2>
+      <p>Your videos are copied into this app on your iPad, so they play with no internet. Nothing is ever uploaded.</p>
+
+      <h3 id="help-install">Install (once, with internet)</h3>
+      <ol>
+        <li>Open this page in Safari.</li>
+        <li>Tap Share, then Add to Home Screen, then Add.</li>
+        <li>Open Carry-on from the Home Screen icon, and always use that icon from now on.</li>
+        <li>Check the bottom of the library says “Ready to use offline”. If it doesn’t, keep the internet on, close the app and open it again.</li>
+      </ol>
+
+      <h3>Add videos</h3>
+      <ol>
+        <li>Put your videos in the Files app, with any .srt subtitle files. Name subtitles like their video: Movie.mp4 goes with Movie.srt or Movie.en.srt.</li>
+        <li>Tap Add videos, then Choose from Files.</li>
+        <li>In Files, tap Select, pick your videos and subtitle files, then tap Open.</li>
+        <li>Keep this app open until every file says Added. A full movie can take about a minute.</li>
+      </ol>
+      <p>Leave Row empty and episodes named like Show.S01E02.mp4 are grouped by show, with everything else in Movies. You can also choose from Photos, or drag videos in from Files in Split View.</p>
+
+      <h3>Before your flight</h3>
+      <ol>
+        <li>Tap Check before your flight at the bottom of the library. Every video should say Plays.</li>
+        <li>If one says Won’t play, it’s usually an MKV or AVI file. Delete it, convert it to MP4, and add it again.</li>
+        <li>Turn on airplane mode, close the app fully, reopen it from the Home Screen and play something.</li>
+      </ol>
+
+      <h3>Watching</h3>
+      <ul>
+        <li>Tap the screen to show or hide the controls.</li>
+        <li>Skip 10 seconds with the arrow buttons, or double-tap the right or left side of the screen.</li>
+        <li>Subtitles and audio: choose a language, turn subtitles off, change their style, or move them earlier or later if they’re out of sync.</li>
+        <li>Speed changes playback speed. Sleep timer stops at the end of the video or after 15, 30 or 60 minutes.</li>
+        <li>Lock ignores taps during turbulence. Press and hold anywhere for a second to unlock.</li>
+        <li>Back saves your place, and Resume picks up where you left off. Episodes play the next one automatically.</li>
+      </ul>
+
+      <h3>Organize</h3>
+      <p>Tap a video, then Edit, to rename it, move it to another row, add a cover picture or subtitles, mark it as watched, or delete it to free up space.</p>
+
+      <h3>Avoid</h3>
+      <ul>
+        <li>Opening it in a Safari tab instead of the Home Screen icon. The tab has a separate, empty library.</li>
+        <li>Clearing Safari’s history and website data, which can erase your library.</li>
+        <li>Deleting the original files from Files before Check before your flight passes.</li>
+      </ul>
     </div>
   </div>
 </div>
@@ -564,6 +633,18 @@ async function resizeImage(file) {
     return await new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.85));
   } finally { URL.revokeObjectURL(url); }
 }
+
+/* ================= help + install banner ================= */
+function openHelp(section) {
+  openModal('help');
+  const m = $('help');
+  if (section) { const el = $(section); if (el) m.scrollTop = el.offsetTop - 20; } else m.scrollTop = 0;
+}
+$('helpBtn').onclick = () => openHelp();
+const installed = () => (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+if (!installed() && localStorage.getItem('carry-on-hide-install') !== '1') $('installBanner').hidden = false;
+$('installHow').onclick = () => openHelp('help-install');
+$('installHide').onclick = () => { $('installBanner').hidden = true; localStorage.setItem('carry-on-hide-install', '1'); };
 
 /* ================= pre-flight check ================= */
 function probe(blob) {
