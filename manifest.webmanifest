@@ -1,6 +1,6 @@
 {
-  "name": "Carry-On",
-  "short_name": "Carry-On",
+  "name": "Carry-on",
+  "short_name": "Carry-on",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",

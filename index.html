@@ -6,11 +6,12 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Carry-On">
+<meta name="apple-mobile-web-app-title" content="Carry-on">
 <meta name="theme-color" content="#1D231F">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
-<title>Carry-On</title>
+<link rel="icon" type="image/png" href="favicon.png">
+<title>Carry-on</title>
 <style>
   :root {
     --bg:#1D231F; --panel:#272F29; --line:#36403A;
@@ -152,6 +153,11 @@
   #capmenu h4 { margin-left:34px !important; }
   #capmenu .sync { display:flex; align-items:center; gap:6px; padding:4px 12px 8px; font-size:14px; color:var(--muted); }
   #capmenu .sync button { width:auto; padding:8px 10px; color:var(--text); }
+  #lockhint { position:absolute; left:50%; bottom:calc(36px + env(safe-area-inset-bottom)); transform:translateX(-50%);
+    background:rgba(0,0,0,.6); color:#fff; padding:10px 16px; border-radius:3px; font-size:15px; opacity:0; transition:opacity .4s; pointer-events:none; }
+  #player.locked #lockhint.show { opacity:1; transition:none; }
+  #player.locked .chrome { opacity:0 !important; pointer-events:none !important; }
+  #player.locked .chrome button { pointer-events:none !important; }
   #upnext { position:absolute; right:24px; bottom:calc(110px + env(safe-area-inset-bottom)); background:var(--panel); padding:18px 20px; border-radius:4px;
     display:none; width:300px; }
   #upnext .n { font-family:var(--serif); font-size:20px; margin:4px 0 14px; }
@@ -271,6 +277,7 @@
   <div id="tapzone"><div data-side="-1"></div><div data-side="1"></div></div>
   <div id="caps"><span></span></div>
   <div id="flash"></div>
+  <div id="lockhint">Locked. Press and hold anywhere to unlock.</div>
   <div class="chrome top">
     <button class="pbtn" id="pBack">Back</button>
     <div class="ptitle" id="pTitle"></div>
@@ -288,8 +295,10 @@
     <div class="scrub"><span id="tCur">0:00</span><input type="range" id="seek" min="0" max="1000" value="0" aria-label="Seek"><span id="tLeft">0:00</span></div>
     <div class="brow">
       <button class="pbtn" id="pSpeed">Speed 1×</button>
+      <button class="pbtn" id="pSleep">Sleep timer</button>
+      <button class="pbtn" id="pLock">Lock</button>
       <div class="spacer"></div>
-      <button class="pbtn" id="pCC">Subtitles</button>
+      <button class="pbtn" id="pCC">Subtitles and audio</button>
     </div>
   </div>
   <div class="chrome" id="capmenu"></div>
@@ -349,7 +358,8 @@ function dropThumbURL(id) { if (thumbURLs.has(id)) { URL.revokeObjectURL(thumbUR
 function fmtDur(s) {
   if (!s || !isFinite(s)) return '';
   const h = Math.floor(s / 3600), m = Math.round((s % 3600) / 60);
-  return h ? `${h} hr ${m} min` : `${Math.max(1, m)} min`;
+  if (m === 60) return `${h + 1} hr`;
+  return h ? (m ? `${h} hr ${m} min` : `${h} hr`) : `${Math.max(1, m)} min`;
 }
 function clock(s) {
   s = Math.max(0, Math.floor(s || 0));
@@ -574,6 +584,7 @@ function probe(blob) {
 async function preflight() {
   openModal('check');
   const list = $('checkList'); list.innerHTML = '';
+  $('checkSummary').textContent = 'Checking that the app is saved for offline use and that every video opens from this iPad’s storage.';
   const line = (name, status, cls) => { const d = document.createElement('div');
     d.style.cssText = 'display:flex;justify-content:space-between;gap:16px;padding:10px 0;border-top:1px solid var(--line);font-size:15px';
     d.innerHTML = `<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(name)}</span><span class="${cls || 'muted'}">${esc(status)}</span>`;
@@ -755,7 +766,7 @@ async function closePlayer() {
   video.pause(); video.removeAttribute('src'); video.load();
   if (playURL) { URL.revokeObjectURL(playURL); playURL = null; }
   playing = null;
-  stopCaptionTimer(); releaseWake();
+  stopCaptionTimer(); releaseWake(); setLocked(false); setSleep(0);
   P.classList.remove('open');
   render();
 }
@@ -797,6 +808,7 @@ $('pp').innerHTML = ICON_PLAY;
 /* tap once to show/hide controls; double-tap left or right side to skip 10 seconds */
 let lastTap = { t: 0, side: 0 }, tapTimer = 0;
 $('tapzone').addEventListener('click', e => {
+  if (P.classList.contains('locked')) { flashLockHint(); return; }
   const side = +e.target.dataset.side, now = Date.now();
   if (now - lastTap.t < 320 && side === lastTap.side) {
     clearTimeout(tapTimer); skip(10 * side); lastTap.t = now; return;
@@ -818,6 +830,44 @@ function hideChrome() { if (!video.paused) P.classList.add('idle'); }
 // Only a real mouse/trackpad wakes the controls on movement; iPad fires fake mouse moves on every tap.
 P.addEventListener('pointermove', e => { if (e.pointerType === 'mouse' && P.classList.contains('idle')) showChrome(); });
 P.querySelectorAll('.chrome').forEach(c => c.addEventListener('pointerdown', showChrome));
+
+/* lock: ignore every tap until a 1-second press-and-hold */
+let holdTimer = 0;
+function flashLockHint() { const h = $('lockhint'); h.classList.add('show'); clearTimeout(h._t); h._t = setTimeout(() => h.classList.remove('show'), 1800); }
+function setLocked(on) {
+  P.classList.toggle('locked', on);
+  closeCapMenu();
+  if (on) { flashLockHint(); P.classList.add('idle'); } else showChrome();
+}
+$('pLock').onclick = () => setLocked(true);
+P.addEventListener('pointerdown', () => {
+  if (!P.classList.contains('locked')) return;
+  clearTimeout(holdTimer); holdTimer = setTimeout(() => setLocked(false), 1000);
+});
+['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => P.addEventListener(ev, () => clearTimeout(holdTimer)));
+P.addEventListener('contextmenu', e => e.preventDefault());
+
+/* sleep timer: off, end of this video, 15, 30, 60 minutes */
+const SLEEP = [0, 'end', 15, 30, 60];
+let sleepMode = 0, sleepAt = 0, sleepTick = 0;
+function sleepLabel() {
+  if (!sleepMode) return 'Sleep timer';
+  if (sleepMode === 'end') return 'Sleep: end of video';
+  return `Sleep: ${Math.max(1, Math.ceil((sleepAt - Date.now()) / 60000))} min`;
+}
+function setSleep(mode) {
+  sleepMode = mode; clearInterval(sleepTick);
+  if (typeof mode === 'number' && mode) {
+    sleepAt = Date.now() + mode * 60000;
+    sleepTick = setInterval(() => {
+      if (Date.now() >= sleepAt) { video.pause(); setSleep(0); toast('Sleep timer: paused'); }
+      $('pSleep').textContent = sleepLabel();
+    }, 1000);
+  }
+  $('pSleep').textContent = sleepLabel();
+  $('pSleep').classList.toggle('on', !!mode);
+}
+$('pSleep').onclick = () => { setSleep(SLEEP[(SLEEP.indexOf(sleepMode) + 1) % SLEEP.length]); showChrome(); };
 
 /* timeline */
 const seek = $('seek'); let seeking = false;
@@ -852,10 +902,12 @@ $('pSpeed').onclick = () => {
 function collectEmbedded() {
   embedded = [...video.textTracks].filter(t => t.kind === 'subtitles' || t.kind === 'captions');
   embedded.forEach(t => { t.mode = 'hidden'; });
+  if (video.audioTracks && video.audioTracks.addEventListener) video.audioTracks.addEventListener('addtrack', updateCCButton);
   if (playing && (playing.subSel == null || playing.subSel < 0) && !(playing.subs || []).length && embedded.length) playing.subSel = 'e0';
   updateCCButton();
 }
-const hasSubs = () => playing && ((playing.subs || []).length || embedded.length);
+const audioTracks = () => video.audioTracks && video.audioTracks.length > 1 ? [...video.audioTracks] : [];
+const hasSubs = () => playing && ((playing.subs || []).length || embedded.length || audioTracks().length);
 function currentSource() {
   if (!playing || !prefs.capsOn) return null;
   const sel = playing.subSel;
@@ -900,6 +952,8 @@ function buildCapMenu() {
   let html = '<h4>Subtitles</h4>' + opts.map(([v, l, sel]) => `<button data-v="${v}" class="${sel ? 'sel' : ''}">${esc(l)}</button>`).join('');
   html += '<h4>Style</h4>' + [['shadow', 'White with shadow'], ['boxed', 'White on dark box']]
     .map(([v, l]) => `<button data-style="${v}" class="${prefs.capStyle === v ? 'sel' : ''}">${l}</button>`).join('');
+  const aud = audioTracks();
+  if (aud.length) html += '<h4>Audio</h4>' + aud.map((t, i) => `<button data-audio="${i}" class="${t.enabled ? 'sel' : ''}">${esc(t.label || t.language || `Track ${i + 1}`)}</button>`).join('');
   if (on && on.file) {
     const off = playing.subOffset || 0;
     html += `<h4>Timing</h4><div class="sync"><button data-off="-0.5">Earlier</button><span>${off > 0 ? '+' : ''}${off.toFixed(1)} s</span><button data-off="0.5">Later</button></div>`;
@@ -916,6 +970,8 @@ $('capmenu').addEventListener('click', e => {
     if (b.dataset.v === 'off') prefs.capsOn = false;
     else { prefs.capsOn = true; playing.subSel = b.dataset.v[0] === 'e' ? b.dataset.v : +b.dataset.v; }
     savePrefs(); putItem(playing); closeCapMenu();
+  } else if (b.dataset.audio) {
+    audioTracks().forEach((t, i) => { t.enabled = i === +b.dataset.audio; }); buildCapMenu();
   } else if (b.dataset.style) {
     prefs.capStyle = b.dataset.style; savePrefs(); buildCapMenu();
   } else if (b.dataset.off) {
@@ -928,6 +984,7 @@ $('capmenu').addEventListener('click', e => {
 /* end of video: offer the next one in the same row */
 video.addEventListener('ended', async () => {
   playing.finished = true; playing.pos = 0; await putItem(playing);
+  if (sleepMode === 'end') { setSleep(0); toast('Sleep timer: stopped at the end of the video'); return; }
   const sib = items.filter(i => i.category === playing.category).sort(natural);
   const next = sib[sib.indexOf(playing) + 1];
   if (!next) return;
@@ -947,6 +1004,7 @@ video.addEventListener('error', () => {
 /* keyboard (iPad Magic Keyboard etc.) */
 document.addEventListener('keydown', e => {
   if (!playing || e.target.tagName === 'INPUT' && e.target.type !== 'range') return;
+  if (P.classList.contains('locked')) return;
   const k = e.key;
   if (k === ' ' || k === 'k') { e.preventDefault(); togglePlay(); }
   else if (k === 'ArrowLeft' || k === 'j') { e.preventDefault(); skip(-10); }
