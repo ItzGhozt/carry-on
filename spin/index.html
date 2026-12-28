@@ -230,7 +230,9 @@
   <div class="card">
     <div class="setup">
       <h2>Connect Spotify</h2>
-      <p>Spin shows what you’re playing on Spotify as a spinning record. Spotify asks each person to register their own small app first. It takes about five minutes, once. You need Spotify Premium.</p>
+      <p id="introOwn">Spin shows what you’re playing on Spotify as a spinning record. Spotify asks each person to register their own small app first. It takes about five minutes, once. You need Spotify Premium.</p>
+      <p id="introBuiltIn" style="display:none">Spin shows what you’re playing on Spotify as a spinning record. Tap Connect, log in to Spotify, and you’re done. You need Spotify Premium.</p>
+      <div id="ownApp">
       <ol>
         <li>On any device, go to <b>developer.spotify.com/dashboard</b> and log in with your Spotify account.</li>
         <li>Tap <b>Create app</b>. Use any name and description, for example “Spin”.</li>
@@ -239,11 +241,13 @@
         <li>Open the app’s <b>Settings</b>, copy the <b>Client ID</b>, and paste it here:</li>
       </ol>
       <input class="field" id="clientId" placeholder="Client ID (32 letters and numbers)" autocomplete="off" autocapitalize="off" spellcheck="false">
+      </div>
       <p class="note err" id="setupErr"></p>
       <div class="row">
         <button class="btn btn-main" id="connectBtn">Connect Spotify</button>
         <button class="btn btn-ghost" id="skipSetup">Use without Spotify</button>
       </div>
+      <p class="note" id="ownToggleRow" style="display:none"><a href="#" id="ownToggle" style="color:inherit">Use a different Spotify developer app</a></p>
       <p class="note">Your Client ID and sign-in stay on this iPad. Spin talks only to Spotify, plus Apple’s public album search when you use Spin without Spotify.</p>
       <div id="codeBox" style="margin-top:22px;display:none">
         <p style="margin-bottom:8px">Signed in, but Spotify opened Safari instead of Spin? Paste the code Safari showed you here:</p>
@@ -640,7 +644,14 @@ document.addEventListener('keydown', e => {
   if (e.key === 'ArrowRight') control('next');
   if (e.key === 'ArrowLeft') control('prev');
 });
+// Client ID of the Spotify developer app registered for this copy of Spin. A Client ID is not a secret
+// (sign-in uses PKCE, with no client secret), so it is safe in public code. Empty = everyone registers their own.
+const BUILT_IN_CLIENT_ID = '';
+let showOwn = false;
 function showSetup(err) {
+  const simple = BUILT_IN_CLIENT_ID && !showOwn;
+  $('ownApp').style.display = $('introOwn').style.display = simple ? 'none' : '';
+  $('introBuiltIn').style.display = $('ownToggleRow').style.display = simple ? '' : 'none';
   $('redirShow').textContent = REDIRECT;
   $('clientId').value = store.get('clientId') || '';
   $('setupErr').textContent = err || '';
@@ -651,10 +662,11 @@ $('copyRedir').onclick = () => copy(REDIRECT, 'Address copied');
 $('copyCode').onclick = () => copy($('handoffCode').textContent, 'Code copied');
 async function copy(text, msg) { try { await navigator.clipboard.writeText(text); toast(msg); } catch { toast('Select the text and copy it'); } }
 $('connectBtn').onclick = () => {
-  const id = $('clientId').value.trim();
+  const id = (BUILT_IN_CLIENT_ID && !showOwn) ? BUILT_IN_CLIENT_ID : $('clientId').value.trim();
   if (!/^[0-9a-f]{32}$/i.test(id)) { $('setupErr').textContent = 'That doesn’t look like a Client ID. It’s 32 letters and numbers, in your Spotify app’s Settings.'; return; }
   store.set('clientId', id); login();
 };
+$('ownToggle').onclick = e => { e.preventDefault(); showOwn = true; showSetup(); };
 $('pasteBtn').onclick = async () => {
   const code = $('pasteCode').value.trim(); if (!code) return;
   try { await exchangeCode(code); store.set('mode', 'spotify'); closePanel('setup'); toast('Connected to Spotify'); start(); }
