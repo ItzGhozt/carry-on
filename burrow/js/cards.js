@@ -4,7 +4,7 @@ import { getPage, saveBook } from './store.js';
 import { pageCanvas } from './pdf.js';
 const DAY = 864e5;
 export const pairs = b => { const o = []; for (let n = 0; n < b.pages.length; n += 2) o.push([b.pages[n], b.pages[n + 1]]); return o; };
-export const due = b => pairs(b).filter(([f]) => (b.srs?.[f.id]?.due || 0) <= Date.now());
+export const due = b => pairs(b).filter(([f, back]) => back && (b.srs?.[f.id]?.due || 0) <= Date.now());
 export function grade(s = {}, g, now = Date.now()) { // g: 0 again, 1 hard, 2 good, 3 easy
   let { ease = 2.4, ivl = 0, reps = 0 } = s; if (g === 0) return { ease: Math.max(1.3, ease - .2), ivl: 0, reps: 0, due: now + 6e5 };
   ease = Math.max(1.3, ease + [0, -.15, 0, .12][g]); ivl = reps === 0 ? [0, .5, 1, 4][g] : reps === 1 ? [0, 2, 3, 7][g] : ivl * [0, 1.2, ease, ease * 1.3][g]; ivl = Math.min(ivl, 365); return { ease, ivl, reps: reps + 1, due: now + ivl * DAY };

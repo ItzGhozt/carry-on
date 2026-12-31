@@ -32,7 +32,7 @@ export const COVERS = LEATHER;
 export async function createBook({ title, kind = 'notes', folder = null, paper = { kind: 'ruled', tone: 'white' }, size = [595, 842], cover, pages, spread, grow }) {
   const now = Date.now(), id = uid(), list = pages || [{ w: size[0], h: size[1], paper, ...(grow ? { grow } : {}) }];
   const recs = list.map((p, n) => newPage({ book: id, ...p, mod: now + n }));
-  const book = { id, title: title || 'Untitled', kind, folder, paper, size, cover: cover || { c: COVERS[Math.floor(Math.random() * COVERS.length)], s: Math.floor(Math.random() * 5) }, pages: recs.map(p => ({ id: p.id, w: p.w, h: p.h })), created: now, mod: now, opened: now, last: 0, ...(spread ? { spread } : {}), ...(grow ? { grow } : {}) };
+  const book = { id, title: title || 'Untitled', kind, folder, paper, size, cover: cover || { c: COVERS[Math.floor(Math.random() * COVERS.length)], s: 0 }, pages: recs.map(p => ({ id: p.id, w: p.w, h: p.h })), created: now, mod: now, opened: now, last: 0, ...(spread ? { spread } : {}), ...(grow ? { grow } : {}) };
   await db.tx(['books', 'pages'], 'readwrite', st => { st('books').put(book); for (const p of recs) st('pages').put(p); });
   lib.books.set(id, book); return book;
 }

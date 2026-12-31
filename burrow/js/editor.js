@@ -1,4 +1,5 @@
 // The open notebook: scrolling pages, and every tool that writes on them.
+import { ELASTIC } from './journal.js';
 import { Pen } from '../../kit/pen.js';
 import { DEVICE, h, svg, toast, popover, menu, ask, sheet, confirm, slider, seg, toggle, row, uid, local, setLocal, pick, offerFile, progress, closeAll, anyOpen } from '../../kit/ui.js';
 import { picker } from '../../kit/color.js';
@@ -54,7 +55,7 @@ export class Editor {
     this.addEl.style.cssText = `top:${y + 4 - (this.jacket ? 8 : 0)}px;left:${mid - 90}px`; const ids = new Set(this.L.map(l => l.id)); for (const [id, p] of this.pv) if (!ids.has(id)) { this.unmount(p); this.pv.delete(id); } for (const l of this.L) { const p = this.pv.get(l.id); if (p) this.place(p, l); }
     this.world.style.width = this.maxW + 'px'; this.world.style.height = y + 'px'; this.backs(); this.sizeW = W;
   }
-  backs() { for (const b of this.bk || []) b.remove(); this.bk = !this.jacket ? [] : this.rows.map(r => { const b = h('div.jac', { style: { left: r.x - 9 + 'px', top: r.y - 9 + 'px', width: r.w + 18 + 'px', height: r.h + 18 + 'px', '--c': this.book.cover?.c || '#b0713f' } }); return b; }); this.world.prepend(...this.bk); }
+  backs() { for (const b of this.bk || []) b.remove(); this.bk = !this.jacket ? [] : this.rows.map(r => { const b = h('div.jac', { style: { left: r.x - 9 + 'px', top: r.y - 9 + 'px', width: r.w + 18 + 'px', height: r.h + 18 + 'px', '--c': this.book.cover?.c || '#5a4336', '--e': ELASTIC[this.book.cover?.c] || '#2b2622' } }); b.classList.toggle('two', this.two); return b; }); this.world.prepend(...this.bk); }
   size() { return [this.desk.clientWidth || innerWidth, this.desk.clientHeight || innerHeight]; }
   fitScale() { const [W] = this.size(); return Math.min(this.two ? 1.6 : 1.85, (W - (this.tabsEl.hidden ? (this.jacket ? 12 : W > 900 ? 60 : 16) : 66)) / (this.maxW + (this.jacket ? 20 : 0))); }
   fit() { const [W] = this.size(); this.v.s = this.fitS = this.fitScale(); this.v.x = (W - this.maxW * this.v.s) / 2; this.v.y = 12; this.apply(); this.settle(0); }
