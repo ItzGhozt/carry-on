@@ -15,7 +15,7 @@ export const db = new DB('burrow', 1, d => {
   const h = d.createObjectStore('history', { keyPath: 'n', autoIncrement: true }); h.createIndex('page', 'page'); h.createIndex('book', 'book');
   const f = d.createObjectStore('files', { keyPath: 'id' }); f.createIndex('mod', 'mod'); f.createIndex('book', 'book');
   d.createObjectStore('thumbs', { keyPath: 'id' }); d.createObjectStore('meta', { keyPath: 'k' }); d.createObjectStore('sync', { keyPath: 'path' }); d.createObjectStore('gone', { keyPath: 'path' });
-});
+}, d => d.transaction(['meta'], 'readwrite').objectStore('meta').put({ k: 'opened', at: Date.now() }));
 const HISTORY_GAP = 10 * 60e3, HISTORY_KEEP = 20;
 const listeners = new Set(); export const onStatus = f => { listeners.add(f); return () => listeners.delete(f); };
 export const status = { state: 'saved', error: null, at: 0 };

@@ -1,0 +1,54 @@
+// Project files, full backups, and turning pictures and Photoshop files into artworks.
+import { req } from '../../kit/db.js';
+import { uid } from '../../kit/ui.js';
+import { zip, unzip, inflate } from '../../kit/zip.js';
+import { db, Doc, newLayer, list } from './doc.js';
+import { mk } from './engine.js';
+import { Comp, shrink } from './comp.js';
+import { readPsd } from './psd.js';
+import * as BL from './brushlib.js';
+const range = p => IDBKeyRange.bound(p + '/', p + '0', false, true), enc = new TextEncoder(), dec = new TextDecoder();
+export const MAXAREA = 4096 * 4096;
+// One drawing's tiles in one block: a short index, then the tiles as they are stored (0 plain, 1 deflated, 2 counted runs).
+function packCel(items) { const ix = [], parts = []; let n = 0; for (const [k, r] of items) { const u = new Uint8Array(r.z || r.q || r.r); ix.push([k, r.z ? 1 : r.q ? 2 : 0, u.length]); parts.push(u); n += u.length; } const j = enc.encode(JSON.stringify(ix)), o = new Uint8Array(4 + j.length + n); new DataView(o.buffer).setUint32(0, j.length); o.set(j, 4); let p = 4 + j.length; for (const u of parts) { o.set(u, p); p += u.length; } return o; }
+function unpackCel(u) { const n = new DataView(u.buffer, u.byteOffset, 4).getUint32(0), ix = JSON.parse(dec.decode(u.subarray(4, 4 + n))), o = []; let p = 4 + n; for (const [k, z, len] of ix) { const b = u.slice(p, p + len).buffer; if (b.byteLength !== len) throw new Error('This file is damaged'); o.push([k, z === 2 ? { q: b } : z ? { z: b } : { r: b }]); p += len; } return o; }
+async function* parts(id, dir) {
+  const m = await db.get('docs', id); if (!m) throw new Error('That artwork is no longer here'); const keys = await db.tx(['tiles'], 'readonly', st => req(st('tiles').getAllKeys(range(id)))), cels = new Map(); for (const k of keys) { const i = k.lastIndexOf('/'), c = k.slice(0, i); if (!cels.has(c)) cels.set(c, []); cels.get(c).push(+k.slice(i + 1)); }
+  yield { name: dir + 'doc.json', data: JSON.stringify(m) }; const t = await db.get('thumbs', id); if (t) yield { name: dir + 'thumb', data: t.b, store: true }; for (const [c, ns] of cels) { const recs = await db.tx(['tiles'], 'readonly', st => Promise.all(ns.map(n => req(st('tiles').get(c + '/' + n))))); yield { name: dir + 'c/' + c.slice(id.length + 1), data: packCel(ns.map((n, i) => [n, recs[i]]).filter(x => x[1])), store: true }; }
+}
+export async function projectFile(id, on) { async function* go() { yield { name: 'smudge.json', data: JSON.stringify({ app: 'smudge', kind: 'artwork', v: 1 }) }; yield* parts(id, ''); } return zip(go(), 'application/octet-stream', n => on?.(1 - 1 / (1 + n / 8))); }
+export async function backupFile(on) {
+  const all = (await list()).filter(m => !m.part), folders = await db.get('kv', 'folders') || [], mine = BL.everyMine(), [shapes, pals] = await Promise.all([db.all('shapes'), db.all('palettes')]);
+  async function* go() { yield { name: 'smudge.json', data: JSON.stringify({ app: 'smudge', kind: 'backup', v: 1, made: Date.now(), docs: all.map(m => m.id), folders, brushes: mine, palettes: pals, shapes: shapes.map(s => ({ ...s, a: undefined })) }) }; for (const s of shapes) yield { name: 'shapes/' + s.id.replace(/[^\w-]/g, '_'), data: new Uint8Array(s.a) }; for (const [i, m] of all.entries()) { on?.(i / all.length, m.title); yield* parts(m.id, 'docs/' + m.id + '/'); } }
+  return { blob: await zip(go()), n: all.length };
+}
+async function writeDoc(z, dir, m, id) { // the artwork stays hidden until every part of it has been written
+  const old = m.id; await db.put('docs', { ...m, id, part: Date.now() }); try { const names = z.names.filter(n => n.startsWith(dir + 'c/')); for (const n of names) { const recs = unpackCel(await z.read(n)), c = id + '/' + n.slice(dir.length + 2); await db.tx(['tiles'], 'readwrite', st => { for (const [k, r] of recs) st('tiles').put(r, c + '/' + k); }); } if (z.has(dir + 'thumb')) await db.put('thumbs', { b: (await z.read(dir + 'thumb')).slice().buffer }, id); await db.put('docs', { ...m, id, part: undefined }); } catch (e) { const { destroy } = await import('./doc.js'); await destroy(id).catch(() => {}); throw e; } return id;
+}
+const sane = m => { if (!m || !(m.w > 0) || !(m.h > 0) || m.w * m.h > MAXAREA || !Array.isArray(m.layers) || !m.layers.length || !Array.isArray(m.frames) || !m.frames.length) throw new Error('This file is damaged'); m.folder = m.folder || null; delete m.part; return m; };
+// Opens a project or a backup. Nothing already in the gallery is ever replaced.
+export async function openFile(blob, on) {
+  const z = await unzip(blob); if (!z.has('smudge.json')) throw new Error('This is not a Smudge file.'); const h = await z.json('smudge.json'); if (h.app !== 'smudge') throw new Error('This is not a Smudge file.'); if (h.v > 1) throw new Error('This file was made by a newer version of Smudge. Close and reopen the app to update it.');
+  if (h.kind === 'artwork') { const m = sane(await z.json('doc.json')); m.folder = null; delete m.trash; m.mod = Date.now(); return { ids: [await writeDoc(z, '', m, uid())], n: 1 }; }
+  const have = new Map((await list()).map(m => [m.id, m])), out = { ids: [], n: 0, same: 0, bad: 0 }; const folders = await db.get('kv', 'folders') || []; for (const f of h.folders || []) if (!folders.some(x => x.id === f.id)) folders.push(f); await db.put('kv', folders, 'folders'); const shapes = []; for (const s of h.shapes || []) if (!await db.get('shapes', s.id)) shapes.push({ ...s, a: (await z.read('shapes/' + s.id.replace(/[^\w-]/g, '_'))).slice().buffer }); const br = (h.brushes || []).filter(b => !BL.everyMine().some(x => x.id === b.id)); if (br.length || shapes.length) await BL.add(br, shapes); for (const p of h.palettes || []) if (!await db.get('palettes', p.id)) await db.put('palettes', p);
+  for (const [i, id] of h.docs.entries()) { on?.(i / h.docs.length); try { const m = sane(await z.json(`docs/${id}/doc.json`)), was = have.get(id); if (was && !was.part && was.mod === m.mod) { if (was.trash && !m.trash) { delete was.trash; await db.put('docs', was); out.n++; } else out.same++; continue; } if (was) { m.title += ' (from backup)'; delete m.trash; } out.ids.push(await writeDoc(z, `docs/${id}/`, m, was ? uid() : id)); out.n++; } catch (e) { console.error(e); out.bad++; } } return out;
+}
+
+// After the canvas changed shape, the time-lapse and reference picture move over and the old copy goes.
+export async function adopt(old, now) { const { destroy } = await import('./doc.js'); await db.tx(['lapse', 'kv'], 'readwrite', async st => { const s = st('lapse'), keys = await req(s.getAllKeys(range(old))); for (const k of keys) s.put(await req(s.get(k)), now + k.slice(old.length)); const r = await req(st('kv').get('ref/' + old)); if (r) { st('kv').put(r, 'ref/' + now); st('kv').delete('ref/' + old); } }); await destroy(old); }
+// ---- making artworks from other files
+export async function thumbOf(doc, comp) { const z = Math.min(1, 520 / Math.max(doc.w, doc.h)); const c = await comp.flat(doc.m.cf, { to: { w: Math.max(1, Math.round(doc.w * z)), h: Math.max(1, Math.round(doc.h * z)) } }); await saveThumb(doc.m.id, c); c.width = 0; }
+export async function saveThumb(id, c) { const x = c.x.getImageData(0, 0, 1, 1).data[3]; const b = await new Promise(r => c.toBlob(r, x === 255 ? 'image/jpeg' : 'image/png', .88)); if (b) await db.put('thumbs', { b: await b.arrayBuffer() }, id); }
+export async function build(m, paint) { m.part = Date.now(); const d = new Doc(m); try { await paint(d); delete m.part; d.dirtyMeta = true; if (!await d.save() && !await d.save()) throw new Error('There was not enough room to save it.'); const c = new Comp(d); await thumbOf(d, c); c.free(); return m.id; } catch (e) { const { destroy } = await import('./doc.js'); await destroy(m.id).catch(() => {}); throw e; } finally { d.drop(); } }
+export async function decode(f) { // the browser reads the picture; very large ones are made smaller
+  const u = URL.createObjectURL(f); try { const i = new Image(); i.src = u; await i.decode().catch(() => { throw new Error('That picture could not be opened.'); }); let w = i.naturalWidth || 1024, h = i.naturalHeight || 1024; const z = Math.min(1, Math.sqrt(MAXAREA / (w * h)), 8192 / Math.max(w, h)); w = Math.max(1, Math.floor(w * z)); h = Math.max(1, Math.floor(h * z)); const c = mk(w, h); c.x.imageSmoothingQuality = 'high'; c.x.drawImage(i, 0, 0, w, h); return c; } finally { setTimeout(() => URL.revokeObjectURL(u), 1000); }
+}
+const base = f => f.name.replace(/\.[^.]+$/, '').slice(0, 80) || 'Picture';
+export async function fromPicture(f, folder) { const c = await decode(f), m = Doc.make({ w: c.width, h: c.height, title: base(f), folder }); m.layers[0].name = 'Picture'; const id = await build(m, async d => { const q = d.cel(); d.live(q).x.drawImage(c, 0, 0); d.touch(q); }); c.width = 0; return id; }
+export async function fromPsd(f, folder) { const p = await readPsd(f, inflate2), z = Math.min(1, Math.sqrt(MAXAREA / (p.w * p.h))), w = Math.floor(p.w * z), h = Math.floor(p.h * z), m = Doc.make({ w, h, title: base(f), folder }); m.bgv = false; m.layers = p.layers.map(l => newLayer({ name: l.name, op: l.op, blend: l.blend, vis: l.vis, clip: l.clip })); m.layers[0].clip = false; m.cl = m.layers[m.layers.length - 1].id; m.n = m.layers.length; return build(m, async d => { for (const [i, l] of p.layers.entries()) { const t = mk(l.img.width, l.img.height); t.x.putImageData(l.img, 0, 0); const q = d.cel(d.layers[i]), g = d.live(q).x; g.imageSmoothingQuality = 'high'; g.drawImage(t, l.x * z, l.y * z, l.img.width * z, l.img.height * z); d.touch(q); t.width = 0; await d.save(); d.trim(); } }); }
+const inflate2 = u => inflate(u);
+// Copies every drawing through a change of size or direction into a new artwork, then hands back its id.
+export async function reshape(id, { w, h, draw, title }, on) {
+  const m0 = await db.get('docs', id), src = new Doc(structuredClone(m0)); const keys = await db.tx(['tiles'], 'readonly', st => req(st('tiles').getAllKeys(range(id)))); for (const k of keys) { const i = k.lastIndexOf('/'); const c = src.rec(k.slice(0, i)); c.tiles.add(+k.slice(i + 1)); c.state = 'cold'; } const m = { ...structuredClone(m0), id: uid(), w, h, title: title || m0.title }; m.guide = { kind: 'none' }; const cels = [...src.cels.values()];
+  try { return await build(m, async d => { for (const [n, c] of cels.entries()) { on?.(n / cels.length); const [l, f] = c.key.slice(id.length + 1).split(':'), L = m.layers.find(x => x.id === l), F = f === '*' ? m.frames[0] : m.frames.find(x => x.id === f); if (!L || !F || (f === '*') !== !!L.same) continue; await src.load(c); const q = d.cel(L, F), g = d.live(q).x; g.save(); g.imageSmoothingQuality = 'high'; draw(g, c.c, src); g.restore(); d.touch(q); await d.save(); src.cool(c); d.trim(); } }); } finally { src.drop(); }
+}

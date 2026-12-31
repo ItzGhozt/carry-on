@@ -1,0 +1,18 @@
+// Palettes from a picture, and the common palette file types.
+import { toHex, fromHsv, mk } from './engine.js';
+import { unzip } from '../../kit/zip.js';
+import { shrink } from './comp.js';
+const strip = n => n.replace(/\.[^.]+$/, '').slice(0, 40) || 'Palette';
+export function paletteFrom(src, n = 16) { // median cut over a small copy
+  const z = Math.min(1, 96 / Math.max(src.width, src.height)), c = mk(Math.max(1, src.width * z | 0), Math.max(1, src.height * z | 0)); shrink(c.x, src, c.width, c.height); const d = c.x.getImageData(0, 0, c.width, c.height).data, P = []; for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 128) P.push([d[i], d[i + 1], d[i + 2]]); if (!P.length) return ['#222222', '#ffffff'];
+  let B = [P]; const span = b => { let m = [0, 0]; for (let k = 0; k < 3; k++) { let a = 255, z = 0; for (const p of b) { if (p[k] < a) a = p[k]; if (p[k] > z) z = p[k]; } if (z - a > m[0]) m = [z - a, k]; } return m; }; while (B.length < n) { let bi = -1, bs = 0; B.forEach((b, k) => { const s = span(b)[0] * Math.sqrt(b.length); if (b.length > 1 && s > bs) { bs = s; bi = k; } }); if (bi < 0 || bs < 6) break; const b = B[bi], k = span(b)[1]; b.sort((x, y) => x[k] - y[k]); const m = b.length >> 1; B.splice(bi, 1, b.slice(0, m), b.slice(m)); }
+  const out = B.map(b => b.reduce((t, p) => [t[0] + p[0], t[1] + p[1], t[2] + p[2]], [0, 0, 0]).map(v => v / b.length)).sort((a, b) => (a[0] * .3 + a[1] * .59 + a[2] * .11) - (b[0] * .3 + b[1] * .59 + b[2] * .11)); return [...new Set(out.map(c => toHex(...c)))];
+}
+export async function importPalette(f) {
+  const n = f.name.toLowerCase(), name = strip(f.name); if (f.type.startsWith('image/')) { const b = await createImageBitmap(f); return { name, c: paletteFrom(b) }; } const u = new Uint8Array(await f.arrayBuffer()), v = new DataView(u.buffer); let c = [];
+  if (n.endsWith('.swatches')) { const z = await unzip(f), j = await z.json(z.names.find(x => /swatches\.json$/i.test(x))), p = Array.isArray(j) ? j[0] : j; for (const s of p.swatches || []) if (s) c.push(toHex(...(s.colorSpace === undefined || s.colorSpace === 0 || s.hue !== undefined ? fromHsv(s.hue, s.saturation, s.brightness) : (s.components || [0, 0, 0]).map(q => q * 255)))); return done(p.name || name, c); }
+  if (n.endsWith('.gpl')) { for (const l of new TextDecoder().decode(u).split(/\r?\n/)) { const m = /^\s*(\d+)\s+(\d+)\s+(\d+)/.exec(l); if (m) c.push(toHex(+m[1], +m[2], +m[3])); } return done(name, c); }
+  if (n.endsWith('.ase')) { if (v.getUint32(0) !== 0x41534546) throw new Error('That palette file could not be read.'); let p = 12; for (let k = v.getUint32(8); k > 0 && p + 6 <= u.length; k--) { const t = v.getUint16(p), len = v.getUint32(p + 2); p += 6; if (t === 1) { const nl = v.getUint16(p), q = p + 2 + nl * 2, m = String.fromCharCode(...u.subarray(q, q + 4)), F = i => v.getFloat32(q + 4 + i * 4); if (m === 'RGB ') c.push(toHex(F(0) * 255, F(1) * 255, F(2) * 255)); else if (m === 'CMYK') c.push(toHex(...[0, 1, 2].map(i => 255 * (1 - F(i)) * (1 - F(3))))); else if (m === 'Gray') c.push(toHex(F(0) * 255, F(0) * 255, F(0) * 255)); } p += len; } return done(name, c); }
+  if (n.endsWith('.aco')) { const k = v.getUint16(2); for (let i = 0, p = 4; i < k && p + 10 <= u.length; i++, p += 10) { const s = v.getUint16(p), a = [2, 4, 6].map(o => v.getUint16(p + o)); if (s === 0) c.push(toHex(...a.map(x => x / 257))); else if (s === 1) c.push(toHex(...fromHsv(a[0] / 65535, a[1] / 65535, a[2] / 65535))); } return done(name, c); } throw new Error('That is not a palette file I can read. Try .swatches, .ase, .aco, .gpl or a picture.');
+}
+const done = (name, c) => { if (!c.length) throw new Error('No colours were found in that file.'); return { name, c: c.slice(0, 256) }; };

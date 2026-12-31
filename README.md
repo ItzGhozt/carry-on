@@ -28,4 +28,15 @@ Handwritten notes and typed notes in leather travel journals. Works offline.
   a Dropbox folder (Settings, Backup) and a one-file backup protect against losing notes.
 - Nothing is sent anywhere unless Dropbox is connected.
 
+# Smudge (`/smudge/`)
+Drawing, painting and frame-by-frame animation. Works offline.
+
+- **iPad:** open `/smudge/` in Safari, Share, **Add to Home Screen**, then open it from the icon.
+- **Drawing:** pressure and tilt brushes, layers with blend modes, selections, transform, adjustments, shapes, text and guides.
+- **Animation:** the timeline has onion skin, per-frame timing and playback. *Bring to life* turns one drawing into a moving one.
+- **Brushes:** imports `.brush`, `.brushset`, `.abr` and pictures. Tip, texture and main settings carry over; the feel will differ a little.
+- **Files:** opens pictures and PSD; saves PNG, JPEG, PSD, GIF, MP4, animated PNG and project files.
+- **Safety:** each change is saved on the device within about a second. Keep a backup file as well (gallery menu, *Back up everything*),
+  because deleting the Home Screen icon deletes the artworks on the device.
+
 `kit/` holds code shared by the apps. After changing a file there, raise `VERSION` in each app's `sw.js`.

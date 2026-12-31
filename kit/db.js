@@ -4,7 +4,9 @@ export const req = r => new Promise((ok, no) => { r.onsuccess = () => ok(r.resul
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
 export class DB {
-  constructor(name, version, upgrade) { this.name = name; this.version = version; this.upgrade = upgrade; this.p = null; }
+  // warm(db): one tiny write each time the database is opened. The first write after a cold start is slow,
+  // and Chrome drops it if the page closes at that very moment; after this one, last-moment writes are kept.
+  constructor(name, version, upgrade, warm) { this.name = name; this.version = version; this.upgrade = upgrade; this.warm = warm; this.p = null; }
   open() {
     if (this.p) return this.p;
     const p = this.p = new Promise((ok, no) => {
@@ -20,6 +22,7 @@ export class DB {
         done = true;
         db.onversionchange = () => { db.close(); if (this.p === p) this.p = null; };
         db.onclose = () => { if (this.p === p) this.p = null; };
+        try { this.warm?.(db); } catch {}
         ok(db);
       };
     });
@@ -40,7 +43,7 @@ export class DB {
           t.oncomplete = () => err ? no(err) : ok(out);
           t.onabort = () => no(err || t.error || new Error('Transaction aborted'));
           t.onerror = () => { err = err || t.error; };
-          Promise.resolve().then(() => fn(n => t.objectStore(n))).then(v => { out = v; }, e => { err = e; try { t.abort(); } catch { no(e); } });
+          Promise.resolve().then(() => fn(n => t.objectStore(n))).then(v => { out = v; if (mode === 'readwrite') try { t.commit?.(); } catch {} }, e => { err = e; try { t.abort(); } catch { no(e); } });
         });
       } catch (e) {
         last = e;

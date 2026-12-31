@@ -1,0 +1,9 @@
+// Keeps the whole app on the iPad, so it opens and works with no internet. Change VERSION whenever any file listed here changes.
+const VERSION = 'smudge-v1';
+const CORE = ["./", "index.html", "smudge.css", "manifest.webmanifest", "icon-180.png", "icon-192.png", "icon-512.png", "favicon.png", "word.png", "../kit/kit.css", "../kit/db.js", "../kit/zip.js", "../kit/pen.js", "../kit/ui.js", "../kit/color.js", "js/actions.js", "js/adjust.js", "js/apng.js", "js/bars.js", "js/brushes.js", "js/brushio.js", "js/brushlib.js", "js/comp.js", "js/doc.js", "js/engine.js", "js/export.js", "js/files.js", "js/gif.js", "js/guides.js", "js/help.js", "js/icons.js", "js/lapse.js", "js/main.js", "js/motion.js", "js/mp4.js", "js/palettes.js", "js/panels.js", "js/psd.js", "js/raster.js", "js/reference.js", "js/shapes.js", "js/studio.js", "js/text.js", "js/tiles.js", "js/tiles.worker.js", "js/timeline.js", "js/tools.js"];
+self.addEventListener('install', e => e.waitUntil((async () => { const c = await caches.open(VERSION); await c.addAll(CORE.map(u => new Request(u, { cache: 'reload' }))); await self.skipWaiting(); })()));
+self.addEventListener('activate', e => e.waitUntil((async () => { for (const k of await caches.keys()) if (k.startsWith('smudge-') && k !== VERSION) await caches.delete(k); await self.clients.claim(); })()));
+self.addEventListener('fetch', e => {
+  const u = new URL(e.request.url); if (e.request.method !== 'GET' || u.origin !== location.origin) return;
+  e.respondWith((async () => { const c = await caches.open(VERSION), hit = await c.match(e.request, { ignoreSearch: true }); if (hit) return hit; if (e.request.mode === 'navigate' && u.pathname.startsWith(new URL('./', location).pathname)) { const i = await c.match('index.html'); if (i) return i; } return fetch(e.request); })());
+});
