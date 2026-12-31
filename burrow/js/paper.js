@@ -1,0 +1,43 @@
+// Page templates. Each returns simple drawing steps, so the screen and the PDF export draw exactly the same page.
+export const SIZES = { journal: ['Journal', 440, 840], a4: ['A4', 595, 842], letter: ['Letter', 612, 792], a5: ['A5', 420, 595], ipad: ['iPad mini', 744, 1133], square: ['Square', 640, 640], index: ['Index card', 504, 360] };
+export const TONES = { white: ['White', '#ffffff', '#cfd6d8', '#e2b6b0'], cream: ['Cream', '#fbf6e9', '#d9d0b8', '#dfae9f'], sage: ['Sage', '#eef3ea', '#c3d1bd', '#d9a99b'], grey: ['Grey', '#ececea', '#c4c5c1', '#d0a49c'], kraft: ['Kraft', '#dcc49f', '#bda27a', '#a8674c'], night: ['Night', '#23262a', '#42484e', '#7b5450'] };
+export const TEMPLATES = {
+  blank: 'Blank', ruled: 'Ruled', narrow: 'Narrow ruled', dots: 'Dotted', grid: 'Grid', cornell: 'Cornell', legal: 'Margin ruled', todo: 'To-do list', day: 'Day plan', week: 'Week plan', month: 'Month', meeting: 'Meeting', iso: 'Isometric', music: 'Music', story: 'Storyboard', vocab: 'Vocabulary', trip: 'Trip log', pack: 'Packing list', scrap: 'Scrapbook',
+};
+export const isDark = p => p?.tone === 'night';
+export function steps(paper, w, h) {
+  const [, bg, ln, mg] = TONES[paper?.tone] || TONES.white, kind = paper?.kind || 'blank', o = [{ k: 'rect', x: 0, y: 0, w, h, c: bg, fill: 1 }];
+  const line = (x1, y1, x2, y2, c = ln, t = .6) => o.push({ k: 'line', x1, y1, x2, y2, c, w: t }), text = (x, y, s, size = 8.5, c = isDark(paper) ? '#8a9198' : '#8b8f88', b) => o.push({ k: 'text', x, y, s, size, c, b }), box = (x, y, bw, bh, c = ln, t = .7) => o.push({ k: 'rect', x, y, w: bw, h: bh, c, t });
+  const rules = (gap, top = 72, bottom = 36, x1 = 0, x2 = w) => { for (let y = top; y < h - bottom + .1; y += gap) line(x1, y, x2, y); };
+  const dots = (x, y, c = ln) => o.push({ k: 'dot', x, y, r: .85, c });
+  switch (kind) {
+    case 'ruled': rules(24); break;
+    case 'narrow': rules(18, 54, 28); break;
+    case 'legal': rules(22); line(76, 0, 76, h, mg, .8); break;
+    case 'dots': { const g = 17; for (let y = (h % g) / 2 + g / 2; y < h; y += g) for (let x = (w % g) / 2 + g / 2; x < w; x += g) dots(x, y); break; }
+    case 'grid': { const g = 17; for (let x = (w % g) / 2; x < w; x += g) line(x, 0, x, h, ln, .45); for (let y = (h % g) / 2; y < h; y += g) line(0, y, w, y, ln, .45); break; }
+    case 'cornell': { const cx = w * .29, by = h * .79; rules(22, 96, h - by + 2, cx, w); line(0, 74, w, 74, mg, 1); line(cx, 74, cx, by, mg, 1); line(0, by, w, by, mg, 1); text(18, 90, 'Questions'); text(18, by + 16, 'Summary'); break; }
+    case 'todo': { text(40, 52, 'To do', 17, isDark(paper) ? '#d8dcda' : '#5c625a', 1); for (let y = 92; y < h - 40; y += 29) { box(40, y - 13, 13, 13, isDark(paper) ? '#69717a' : '#a4aca0', 1); line(66, y + 2, w - 40, y + 2); } break; }
+    case 'day': { const m = 36, c = w * .56; text(m, 50, 'Day', 17, isDark(paper) ? '#d8dcda' : '#5c625a', 1); line(m + 40, 52, w - m, 52); const n = 16, g = (h - 120) / n; for (let k = 0; k < n; k++) { const y = 86 + k * g; text(m, y + 3, ((k + 6) % 12 || 12) + (k + 6 < 12 ? ' am' : ' pm'), 7.5); line(m + 34, y, c - 14, y); } text(c, 86, 'Top three'); for (let k = 0; k < 3; k++) { box(c, 98 + k * 26, 12, 12, ln, .9); line(c + 20, 110 + k * 26, w - m, 110 + k * 26); } text(c, 206, 'Notes'); for (let y = 228; y < h - 36; y += 22) line(c, y, w - m, y); break; }
+    case 'week': { const m = 30, t = 62, cw = (w - m * 2) / 2, ch = (h - t - m) / 4, D = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday', 'Notes']; text(m, 44, 'Week of', 13, isDark(paper) ? '#d8dcda' : '#5c625a', 1); line(m + 62, 46, m + 220, 46); D.forEach((d, k) => { const x = m + (k % 2) * cw, y = t + (k >> 1) * ch; box(x, y, cw, ch); text(x + 9, y + 16, d, 9); }); break; }
+    case 'month': { const m = 26, t = 78, cw = (w - m * 2) / 7, ch = (h - t - m) / 6; line(m, 46, m + 190, 46); 'Mon Tue Wed Thu Fri Sat Sun'.split(' ').forEach((d, k) => text(m + k * cw + 5, t - 7, d)); for (let k = 0; k <= 7; k++) line(m + k * cw, t, m + k * cw, t + ch * 6); for (let k = 0; k <= 6; k++) line(m, t + k * ch, w - m, t + k * ch); break; }
+    case 'meeting': { const m = 40; [['Subject', 48], ['Date', 74], ['People', 100]].forEach(([s, y]) => { text(m, y, s); line(m + 54, y + 2, w - m, y + 2); }); text(m, 138, 'Notes'); const a = h * .72; for (let y = 160; y < a - 14; y += 22) line(m, y, w - m, y); text(m, a + 6, 'Actions'); for (let y = a + 30; y < h - 30; y += 25) { box(m, y - 11, 11, 11, ln, .9); line(m + 20, y, w - m, y); } break; }
+    case 'iso': { const g = 20, s = Math.tan(Math.PI / 6); for (let x = 0; x < w; x += g) line(x, 0, x, h, ln, .4); const d = g * s * 2; for (let y = -w * s; y < h + w * s; y += d) { clipLine(line, 0, y, w, y + w * s, h, ln); clipLine(line, 0, y, w, y - w * s, h, ln); } break; }
+    case 'music': for (let y = 64; y + 32 < h - 36; y += 78) for (let k = 0; k < 5; k++) line(36, y + k * 8, w - 36, y + k * 8, isDark(paper) ? '#6b737b' : '#9aa29b', .7); break;
+    case 'story': { const m = 34, g = 18, cw = (w - m * 2 - g) / 2, fh = cw * 9 / 16, rh = fh + 66; for (let y = 50; y + rh < h - 10; y += rh + 14) for (let k = 0; k < 2; k++) { const x = m + k * (cw + g); box(x, y, cw, fh, ln, 1); for (let q = 1; q < 4; q++) line(x, y + fh + q * 18, x + cw, y + fh + q * 18); } break; }
+    case 'trip': { const m = 30, dk = isDark(paper) ? '#d8dcda' : '#5c625a', a = w - m; text(m, 46, 'Where', 9); line(m + 34, 48, a - 96, 48); text(a - 88, 46, 'Day', 9); line(a - 68, 48, a, 48); ['Sunny', 'Cloudy', 'Rain', 'Snow'].forEach((t, k) => { const x = m + k * (a - m) / 4; o.push({ k: 'dot', x: x + 4, y: 69, r: 3.6, c: ln }); text(x + 12, 72, t, 8); }); const mh = Math.min(210, h * .26); box(m, 90, a - m, mh, ln, 1); for (let x = m + 16; x < a; x += 16) line(x, 90, x, 90 + mh, ln, .35); for (let y = 106; y < 90 + mh; y += 16) line(m, y, a, y, ln, .35); text(m + 6, 90 + mh - 7, 'Map or sketch', 7.5); const y0 = 90 + mh + 28; text(m, y0 - 8, 'What happened', 9, dk, 1); const y1 = h - 118; for (let y = y0 + 14; y < y1 - 10; y += 22) line(m, y, a, y); text(m, y1 + 6, 'Best thing I ate', 8.5); line(m, y1 + 30, a, y1 + 30); text(m, y1 + 52, 'Remember this', 8.5); line(m, y1 + 76, a, y1 + 76); break; }
+    case 'pack': { const m = 30, g = 20, cw = (w - m * 2 - g) / 2, dk = isDark(paper) ? '#d8dcda' : '#5c625a', bx = isDark(paper) ? '#69717a' : '#a4aca0'; text(m, 46, 'Packing for', 13, dk, 1); line(m + 82, 48, w - m, 48); const G = ['Clothes', 'Bathroom', 'Tech', 'Papers'], rh = (h - 76 - 30) / 2; G.forEach((t, k) => { const x = m + (k % 2) * (cw + g), y = 82 + (k >> 1) * rh; text(x, y, t, 10, dk, 1); for (let q = y + 24; q < y + rh - 22; q += 23) { box(x, q - 9, 10, 10, bx, .9); line(x + 17, q + 1, x + cw, q + 1); } }); break; }
+    case 'scrap': { const m = 28, c = (x, y, bw, bh) => { const q = 14; for (const [X, Y, a, b] of [[x, y, 1, 1], [x + bw, y, -1, 1], [x, y + bh, 1, -1], [x + bw, y + bh, -1, -1]]) { line(X, Y + b * q, X + a * q, Y, ln, 1); line(X, Y + b * q, X, Y, ln, 1); line(X, Y, X + a * q, Y, ln, 1); } }; const W = w - m * 2, a = h * .33; c(m, 34, W, a); line(m, 34 + a + 26, w - m, 34 + a + 26); const y = 34 + a + 52, hw = (W - 20) / 2, bh = h * .24; c(m, y, hw, bh); c(m + hw + 20, y, hw, bh); for (let q = y + bh + 34; q < h - 28; q += 24) line(m, q, w - m, q); break; }
+    case 'vocab': { const m = 30; line(w * .36, 44, w * .36, h - 30, mg, .9); text(m, 38, 'Word'); text(w * .36 + 12, 38, 'Meaning'); for (let y = 68; y < h - 28; y += 26) line(m, y, w - m, y); break; }
+  }
+  return o;
+}
+function clipLine(line, x1, y1, x2, y2, h, c) { const f = (y, xa, ya, xb, yb) => xa + (y - ya) * (xb - xa) / (yb - ya); if ((y1 < 0 && y2 < 0) || (y1 > h && y2 > h)) return; let a = [x1, y1], b = [x2, y2]; for (const [p, q] of [[a, b], [b, a]]) { if (p[1] < 0) { p[0] = f(0, ...p, ...q); p[1] = 0; } else if (p[1] > h) { p[0] = f(h, ...p, ...q); p[1] = h; } } line(...a, ...b, c, .4); }
+export function drawPaper(ctx, paper, w, h) {
+  for (const s of steps(paper, w, h)) {
+    if (s.k === 'line') { ctx.strokeStyle = s.c; ctx.lineWidth = s.w; ctx.beginPath(); ctx.moveTo(s.x1, s.y1); ctx.lineTo(s.x2, s.y2); ctx.stroke(); }
+    else if (s.k === 'dot') { ctx.fillStyle = s.c; ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, 7); ctx.fill(); }
+    else if (s.k === 'rect') { if (s.fill) { ctx.fillStyle = s.c; ctx.fillRect(s.x, s.y, s.w, s.h); } else { ctx.strokeStyle = s.c; ctx.lineWidth = s.t; ctx.strokeRect(s.x, s.y, s.w, s.h); } }
+    else { ctx.fillStyle = s.c; ctx.font = `${s.b ? 600 : 400} ${s.size}px Helvetica,Arial,sans-serif`; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic'; ctx.fillText(s.s, s.x, s.y); }
+  }
+}
