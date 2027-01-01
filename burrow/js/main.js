@@ -109,7 +109,7 @@ export async function settings(tab = 'backup') {
 // ---- start -------------------------------------------------------------------------------------------
 (async () => {
   try { await S.loadLibrary(); } catch (e) { console.error(e); root.replaceChildren(h('div.fatal', h('h1', 'Burrow could not open your notes'), h('p', DEVICE === 'computer' ? 'Your notes are most likely fine. Close every Burrow window and open it again. If this keeps happening, restart the browser. Do not clear this site’s data: that erases the notes stored on this computer.' : `Your notes are most likely fine. Close Burrow completely (swipe it away in the app switcher) and open it again. If this keeps happening, restart the ${DEVICE}. Do not delete the app from the Home Screen: that erases the notes stored on this ${DEVICE}.`), h('button.k-btn.main', { onclick: () => location.reload() }, 'Try again'))); return; }
-  try { await S.heal(); await recover(); } catch (e) { console.error(e); } navigator.storage?.persist?.().catch(() => {});
+  try { await S.rescue(); } catch (e) { console.error(e); } try { await S.heal(); await recover(); } catch (e) { console.error(e); } navigator.storage?.persist?.().catch(() => {});
   let signedIn = null, err = null; try { signedIn = await Y.box.handleRedirect(); } catch (e) { err = e; }
   if (signedIn?.code) { root.replaceChildren(h('div.fatal', h('h1', 'Almost done'), h('p', 'Dropbox opened Safari instead of Burrow. Copy this code, go back to Burrow on your Home Screen, open Settings and tap “Paste code”.'), h('code.code', signedIn.code), h('button.k-btn.main', { onclick: async () => { try { await navigator.clipboard.writeText(signedIn.code); toast('Copied'); } catch { toast('Press and hold the code to copy it'); } } }, 'Copy code'))); return; }
   if (!S.lib.books.size && !prefs.get('welcomed')) { await guide(); prefs.set('welcomed', true); }
@@ -124,7 +124,7 @@ export async function settings(tab = 'backup') {
 // Remembers which page is open, so the notebook comes back there even if iPadOS closes the app.
 const mark = async () => { const id = ed?.book.pages[ed.cur()]?.id; if (id && id !== ed.book.last) { ed.book.last = id; await S.saveBook(ed.book, { quiet: true }); } };
 const stay = async () => { if (ed) { ed.commitText(); ed.pen.release(); } await mark().catch(() => {}); return S.flush(); };
-const leave = () => { mark().catch(() => {}); if (ed) { ed.commitText(); ed.pen.release(); if (ed.pen.rollSeen) prefs.set('roll', true); } S.flush().then(() => { if (document.hidden) Y.sync(); }); };
+const leave = () => { mark().catch(() => {}); if (ed) { ed.commitText(); ed.pen.release(); if (ed.pen.rollSeen) prefs.set('roll', true); } S.stash(); S.flush().then(() => { if (document.hidden) Y.sync(); }); };
 document.addEventListener('visibilitychange', () => { if (document.hidden) leave(); else { S.flush(); Y.soon(1200); } }); addEventListener('pagehide', leave);
 addEventListener('error', e => console.error('error', e.message)); addEventListener('unhandledrejection', e => console.error('unhandled', e.reason?.message || e.reason));
 Object.assign(window, { __S: S, __Y: Y, __app: { openBook, library, closeBook, backupFile, restore, importFiles, settings, get ed() { return ed; } } });

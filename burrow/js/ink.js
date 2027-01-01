@@ -26,10 +26,12 @@ export class Stroke {
   }
   add(s) {
     if (!this.pts.length) { this.px = s.x; this.py = s.y; this.sx = s.x; this.sy = s.y; const r0 = this.radius(s, 0, 1); this.sr = this.o.style === 'brush' ? r0 * .5 : r0 * .85; this.pts.push(s.x, s.y, this.sr); this.last = s; return; }
-    const d = Math.hypot(s.x - this.px, s.y - this.py), dt = s.t - this.last.t;
-    const k = 1 - clamp(this.o.smooth ?? .35, 0, .92);
+    const px = this.px, py = this.py, d = Math.hypot(s.x - px, s.y - py), dt = s.t - this.last.t;
+    // Steadied by time, not by number of reports, so a Pencil that reports often does not leave a shakier line. Strong while the tip is slow,
+    // which is where a tremble shows, and nearly off in fast curves, so letters keep their shape.
+    const sm = clamp(this.o.smooth ?? .35, 0, .92), sec = clamp(dt, 1, 40) / 1000, e = 1 - Math.exp(-sec / .035); this.vx = lerp(this.vx || 0, (s.x - px) / sec, e); this.vy = lerp(this.vy || 0, (s.y - py) / sec, e); const k = sm ? 1 - Math.exp(-sec * 2 * Math.PI * (.68 / (sm * sm + .04) + Math.hypot(this.vx, this.vy) * .036 / (sm + .12))) : 1;
     const r = this.radius(s, d, dt); this.px = s.x; this.py = s.y; this.last = s;
-    this.sx = lerp(this.sx, s.x, k); this.sy = lerp(this.sy, s.y, k); this.sr = lerp(this.sr, r, .38);
+    this.sx = lerp(this.sx, s.x, k); this.sy = lerp(this.sy, s.y, k); this.sr = lerp(this.sr, r, 1 - Math.exp(-sec / .024));
     this.push(this.sx, this.sy, this.sr);
   }
   push(x, y, r) {

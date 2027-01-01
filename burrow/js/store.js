@@ -59,14 +59,38 @@ export async function getPage(id) {
 export function touch(page, { keep } = {}) { if (keep) page._keep = true; page.mod = stamp(page.mod); dirty.set(page.id, page); if (!flying) setStatus('saving'); flush(); }
 let retryT = 0;
 export function flush() {
-  if (flying) return flying; if (!dirty.size) return Promise.resolve(true);
+  if (flying) return flying; if (!dirty.size) { unstash(); return Promise.resolve(true); }
   clearTimeout(retryT);
   flying = (async () => {
-    try { while (dirty.size) { const batch = [...dirty.values()].map(p => ({ page: p, mod: p.mod, keep: p._keep })); await writePages(batch); for (const b of batch) { if (b.page.mod === b.mod) { dirty.delete(b.page.id); delete b.page._keep; } } } setStatus('saved'); changed(); return true; }
+    try { while (dirty.size) { const batch = [...dirty.values()].map(p => ({ page: p, mod: p.mod, keep: p._keep })); await writePages(batch); for (const b of batch) { if (b.page.mod === b.mod) { dirty.delete(b.page.id); delete b.page._keep; } } } unstash(); setStatus('saved'); changed(); return true; }
     catch (e) { console.error('save failed', e); setStatus('error', e); retryT = setTimeout(flush, 4000); return false; }
     finally { flying = null; if (dirty.size && status.state !== 'error') flush(); }
   })();
   return flying;
+}
+// Last resort. If the app is closed before the database has confirmed a page, the browser may drop that write. So whatever is still on its
+// way when the app closes is also put in localStorage, which is written at once, and the next start brings it into the database.
+const NOTE = 'burrow.unsaved.', mine = NOTE + uid(); let noted = false;
+export function stash() {
+  if (!dirty.size) return unstash();
+  const list = part => JSON.stringify([...dirty.values()].map(p => { const b = base.get(p.id), added = p.items.filter(i => !b?.ids.has(i.id)); return { base: b?.mod || 0, added: added.map(i => i.id), ...(part ? { part, page: { id: p.id, mod: p.mod, items: added } } : { page: clean(p) }) }; }));
+  for (const part of [false, true]) try { localStorage.setItem(mine, list(part)); noted = true; return; } catch {} // a very full page may not fit, so then only what is new on it
+}
+function unstash() { if (noted) { noted = false; try { localStorage.removeItem(mine); } catch {} } }
+export async function rescue() {
+  let keys = [], n = 0; try { keys = Object.keys(localStorage).filter(k => k.startsWith(NOTE)); } catch {}
+  for (const k of keys) {
+    let list = []; try { list = JSON.parse(localStorage.getItem(k)) || []; } catch {}
+    for (const e of list) {
+      const cur = await db.get('pages', e.page.id); if (!cur || cur.mod === e.page.mod) continue; // erased on purpose, or it was saved after all
+      const same = cur.mod === e.base && !e.part, have = new Set(cur.items.map(i => i.id)), add = e.page.items.filter(i => e.added.includes(i.id) && !have.has(i.id));
+      if (!same && !add.length) continue; // changed since, by another window or device: then only add what is missing
+      const page = same ? e.page : { ...cur, items: [...cur.items, ...add], mod: stamp(Math.max(cur.mod, e.page.mod)) };
+      base.set(page.id, { mod: cur.mod, ids: have }); dirty.set(page.id, page); n++;
+    }
+    if (await flush()) try { localStorage.removeItem(k); } catch {}
+  }
+  return n;
 }
 export const hasUnsaved = () => dirty.size > 0;
 export const unsavedPages = () => [...dirty.values()];

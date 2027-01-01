@@ -56,7 +56,8 @@ export class Editor {
     this.world.style.width = this.maxW + 'px'; this.world.style.height = y + 'px'; this.backs(); this.sizeW = W;
   }
   backs() { for (const b of this.bk || []) b.remove(); this.bk = !this.jacket ? [] : this.rows.map(r => { const b = h('div.jac', { style: { left: r.x - 9 + 'px', top: r.y - 9 + 'px', width: r.w + 18 + 'px', height: r.h + 18 + 'px', '--c': this.book.cover?.c || '#5a4336', '--e': ELASTIC[this.book.cover?.c] || '#2b2622' } }); b.classList.toggle('two', this.two); return b; }); this.world.prepend(...this.bk); }
-  size() { return [this.desk.clientWidth || innerWidth, this.desk.clientHeight || innerHeight]; }
+  size() { return this.box || [this.desk.clientWidth || innerWidth, this.desk.clientHeight || innerHeight]; } // box: kept while fingers move the page, so nothing is measured in every frame
+  get moving() { return !!(this.pen?.panning || this.flying); }
   fitScale() { const [W] = this.size(); return Math.min(this.two ? 1.6 : 1.85, (W - (this.tabsEl.hidden ? (this.jacket ? 12 : W > 900 ? 60 : 16) : 66)) / (this.maxW + (this.jacket ? 20 : 0))); }
   fit() { const [W] = this.size(); this.v.s = this.fitS = this.fitScale(); this.v.x = (W - this.maxW * this.v.s) / 2; this.v.y = 12; this.apply(); this.settle(0); }
   goto(n, smooth) { const l = this.L[clamp(n, 0, this.L.length - 1)]; if (!l) return; this.foc = l.id; const [W] = this.size(); if (this.maxW * this.v.s > W + 8) this.v.x = Math.min(24, W / 2 - (l.x + l.w / 2) * this.v.s); this.v.y = (this.jacket ? 12 + 10 * this.v.s : 12) - l.y * this.v.s; this.apply(); this.settle(0); }
@@ -67,13 +68,19 @@ export class Editor {
     this.W = W; this.apply(); this.settle(60);
   }
   apply() {
-    const [W, H] = this.size(), v = this.v, cw = this.maxW * v.s, ch = this.totalH * v.s; if (cw <= W) v.x = (W - cw) / 2; else v.x = clamp(v.x, W - cw - 24, 24); v.y = clamp(v.y, Math.min(12, H - ch - 90), 12);
-    this.world.style.transform = `translate3d(${v.x}px,${v.y}px,0) scale(${v.s})`; this.mount(); this.placeSel(); this.here();
+    const [W, H] = this.size(), v = this.v, cw = this.maxW * v.s, ch = this.totalH * v.s; if (!this.free) { if (cw <= W) v.x = (W - cw) / 2; else { const m = Math.min(24, (cw - W) / 2); v.x = clamp(v.x, W - cw - m, m); } v.y = clamp(v.y, Math.min(12, H - ch - 90), 12); }
+    const px = n => this.loose ? n : Math.round(n * DPR) / DPR; // on whole pixels, so thin lines do not shimmer as it slides
+    this.world.style.transform = `translate3d(${px(v.x)}px,${px(v.y)}px,0) scale(${v.s})`; this.mount(); this.placeSel(); this.here();
   }
-  here() { const n = this.cur(); if (n === this.lastN) return; this.lastN = n; const l = this.L[n], m = l && this.two ? this.L.filter(q => q.y === l.y).length : 1, a = m > 1 && l.side === 'r' ? n - 1 : n; this.badge.textContent = m > 1 ? `${a + 1}–${a + 2} / ${this.L.length}` : `${n + 1} / ${this.L.length}`; clearTimeout(this.sideT); this.sideT = setTimeout(() => { if (!this.dead) { tabs(this, this.tabsEl); this.side(); } }, 60); }
+  // Two fingers may take the page anywhere (`free`); when they let go it eases back inside the edges.
+  home() {
+    const v = this.v, a = { ...v }; this.free = false; this.apply(); const b = { ...v }; if (Math.hypot(a.x - b.x, a.y - b.y) < 1) return false; const t0 = performance.now(); this.flying = true; cancelAnimationFrame(this.fling);
+    const go = () => { if (this.dead) return; const u = Math.min(1, (performance.now() - t0) / 230), e = 1 - (1 - u) ** 3; v.x = a.x + (b.x - a.x) * e; v.y = a.y + (b.y - a.y) * e; this.free = u < 1; this.apply(); this.free = false; if (u < 1) this.fling = requestAnimationFrame(go); else { this.flying = false; this.settle(60); } }; go(); return true;
+  }
+  here() { const n = this.cur(); if (n === this.lastN) return; this.lastN = n; const l = this.L[n], m = l && this.two ? this.L.filter(q => q.y === l.y).length : 1, a = m > 1 && l.side === 'r' ? n - 1 : n; this.badge.textContent = m > 1 ? `${a + 1}–${a + 2} / ${this.L.length}` : `${n + 1} / ${this.L.length}`; clearTimeout(this.sideT); const late = () => { if (this.dead) return; if (this.moving) { this.sideT = setTimeout(late, 120); return; } tabs(this, this.tabsEl); this.side(); }; this.sideT = setTimeout(late, 60); }
   side() { if (this.sideOn) side(this, this.sideEl, this.f.app); }
   setSide(on) { this.sideOn = on; prefs.set('side', on); this.sideEl.hidden = !on; this.btn.side.classList.toggle('on', on); this.side(); }
-  settle(ms = 140) { clearTimeout(this.setT); this.setT = setTimeout(() => { if (!this.dead) { this.mount(); this.queue(); this.renderDetail(); } }, ms); }
+  settle(ms = 140) { clearTimeout(this.setT); this.setT = setTimeout(() => { if (this.dead) return; this.mount(); this.queue(); if (this.moving) this.settle(140); else this.renderDetail(); }, ms); }
   toWorld(x, y) { return [(x - this.v.x) / this.v.s, (y - this.v.y) / this.v.s]; }
   pageAt(wx, wy) { let best = null, bd = 40; for (const l of this.L) { if (wy < l.y - this.gap / 2 || wy >= l.y + l.h + this.gap / 2) continue; const d = wx < l.x ? l.x - wx : wx > l.x + l.w ? wx - l.x - l.w : 0; if (d < bd) { bd = d; best = l; } } return best ? this.pv.get(best.id) : null; }
   // ---- pages on screen ----------------------------------------------------------------------------
@@ -90,7 +97,7 @@ export class Editor {
   queue() { if (!this.running) { this.running = true; this.work().finally(() => { this.running = false; }); } else this.more = true; }
   async work() {
     do { this.more = false; const mid = this.cur(), list = [...this.pv.values()].filter(p => p.page).sort((a, b) => Math.abs(this.L.indexOf(a.l) - mid) - Math.abs(this.L.indexOf(b.l) - mid));
-      for (const p of list) { const R = this.wantR(p.l); if (p.gone || (p.R && Math.abs(p.R / R - 1) < .12) || (p.R > R && p.R < R * 2.2)) continue; await this.render(p, R); if (this.dead) return; await new Promise(r => requestAnimationFrame(r)); } } while (this.more && !this.dead);
+      for (const p of list) { const R = this.wantR(p.l); if (p.gone || (this.moving && (p.R || this.pen.g?.zoom)) || (p.R && Math.abs(p.R / R - 1) < .12) || (p.R > R && p.R < R * 2.2)) continue; await this.render(p, R); if (this.dead) return; await new Promise(r => requestAnimationFrame(r)); } } while (this.more && !this.dead);
   }
   async render(p, R) {
     p.busy = true; try {
@@ -152,16 +159,16 @@ export class Editor {
     return {
       allow: () => !this.read && !this.blockFinger, penSeen: () => prefs.set('penSeen', true),
       start: s => this.start(s), move: (p, q) => this.move(p, q), end: s => this.end(s), cancel: () => this.cancel(),
-      panStart: () => { cancelAnimationFrame(this.fling); if (!this.pen.fingerDraws && !this.pen.o.penSeen && !this.read && !mouse.matches && !prefs.get('fingerTip')) { prefs.set('fingerTip', true); toast('Fingers only move the page. Your Pencil writes. You can change this in Settings.', { ms: 4200 }); } }, pan: d => { const v = this.v, s = clamp(v.s * d.scale, this.fitScale() * .5, 9), k = s / v.s; v.x = d.cx - (d.cx - v.x) * k + d.dx; v.y = d.cy - (d.cy - v.y) * k + d.dy; v.s = s; this.apply(); this.settle(220); }, panEnd: e => this.glide(e),
+      panStart: () => { cancelAnimationFrame(this.fling); this.free = !!this.flying; this.flying = false; this.box = null; this.box = this.size(); this.from = { ...this.v }; if (!this.pen.fingerDraws && !this.pen.o.penSeen && !this.read && !mouse.matches && !prefs.get('fingerTip')) { prefs.set('fingerTip', true); toast('Fingers only move the page. Your Pencil writes. You can change this in Settings.', { ms: 4200 }); } }, pan: d => { const v = this.v, s = clamp(v.s * d.scale, this.fitScale() * .5, 9), k = s / v.s; v.x = d.cx - (d.cx - d.dx - v.x) * k; v.y = d.cy - (d.cy - d.dy - v.y) * k; v.s = s; if (d.n > 1) this.free = true; this.loose = k !== 1; this.apply(); this.loose = false; }, panUndo: () => { this.box = null; this.free = false; Object.assign(this.v, this.from); this.apply(); this.settle(); }, panEnd: e => { this.box = null; if (!this.free || !this.home()) this.glide(e); },
       tap: (n, p) => { if (n === 2) this.undo(); else if (n === 3) this.redo(); else if (n === 1) this.tap(p); },
       hold: s => { if (this.act?.moved) return false; this.holdMenu(s); return true; }, hover: s => this.hover(s),
     };
   }
-  glide({ vx, vy }) { let t = performance.now(); if (Math.hypot(vx, vy) < .08) { this.settle(); return; } const go = n => { const dt = Math.min(40, n - t); t = n; const f = Math.exp(-dt / 320); vx *= f; vy *= f; const y = this.v.y; this.v.x += vx * dt; this.v.y += vy * dt; this.apply(); if (Math.hypot(vx, vy) > .02 && Math.abs(this.v.y - y) + Math.abs(vx) > .01 && !this.dead) { this.fling = requestAnimationFrame(go); this.settle(200); } else this.settle(60); }; this.fling = requestAnimationFrame(go); }
+  glide({ vx, vy }) { let t = performance.now(); cancelAnimationFrame(this.fling); if (Math.hypot(vx, vy) < .08) { this.flying = false; this.settle(); return; } this.flying = true; const go = n => { if (this.dead) return; const dt = Math.min(40, n - t); t = n; const f = Math.exp(-dt / 320); vx *= f; vy *= f; const y = this.v.y; this.v.x += vx * dt; this.v.y += vy * dt; this.apply(); if (Math.hypot(vx, vy) > .02 && Math.abs(this.v.y - y) + Math.abs(vx) > .01 && !this.dead) { this.fling = requestAnimationFrame(go); } else { this.flying = false; this.settle(60); } }; this.fling = requestAnimationFrame(go); }
   hover(s) { const c = this.cursor; if (!s || this.read) { c.style.display = 'none'; return; } const k = this.T.tool, t = this.T[k], w = (k === 'eraser' ? t.width : k === 'pen' || k === 'hl' || k === 'shape' ? t.width : 0) * this.v.s; if (!w) { c.style.display = 'none'; return; } const d = Math.max(5, w); c.style.cssText = `display:block;width:${d}px;height:${d}px;transform:translate(${s.x - d / 2}px,${s.y - d / 2}px);${k === 'eraser' ? '' : `border-color:${t.color}`}`; }
   pt(s, l) { return { ...s, x: (s.x - this.v.x) / this.v.s - l.x, y: (s.y - this.v.y) / this.v.s - l.y }; }
   start(s) {
-    cancelAnimationFrame(this.fling); if (this.edit) { this.commitText(); this.act = { none: 1 }; return; } if (this.read) { this.act = { pan: s, sx: s.x, sy: s.y }; return; }
+    cancelAnimationFrame(this.fling); if (this.flying) { this.flying = false; this.apply(); this.settle(); } if (this.edit) { this.commitText(); this.act = { none: 1 }; return; } if (this.read) { this.act = { pan: s, sx: s.x, sy: s.y }; return; }
     const [wx, wy] = this.toWorld(s.x, s.y), pv = this.pageAt(wx, wy), k = this.T.tool, t = this.T[k]; if (k === 'laser') { this.act = { laser: 1 }; this.laser(s); return; }
     if (!pv || !pv.page) { this.act = { none: 1 }; return; } if (this.foc !== pv.id) { this.foc = pv.id; this.here(); } const p = this.pt(s, pv.l), A = this.act = { pv, k, sx: s.x, sy: s.y, x: p.x, y: p.y };
     if (k === 'pen' || k === 'hl' || (k === 'shape' && t.kind === 'auto')) { A.ink = new K.Stroke({ tool: k === 'hl' ? 'hl' : 'pen', style: k === 'pen' ? t.style : 'ball', color: t.color, width: t.width, dash: t.dash || 0, smooth: k === 'pen' ? t.smooth : .3, feel: prefs.get('feel', 1) }); A.ink.add(p); if (k === 'hl') this.live.style.mixBlendMode = isDark(pv.page.paper) && !pv.page.bg ? 'normal' : 'multiply'; this.armSnap(); this.paintLive(); }
