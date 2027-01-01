@@ -2,7 +2,7 @@
 // Once an Apple Pencil has touched the screen, fingers stop drawing and only move the page (palm rejection).
 // While the Pencil is on or just above the glass, a hand resting there cannot move the page. With o.lock nothing but the app's own
 // buttons moves it; finger taps (undo, redo) still work.
-// o.one = false: a single finger never moves the page. o.turn: how far two fingers must twist, in radians, before the page turns.
+// o.one = false: only exactly two fingers move the page, never one, and never a hand touching in three or more places. o.turn: how far two fingers must twist, in radians, before the page turns.
 const HALF = Math.PI / 2;
 export function sample(e, rect) {
   let alt = e.altitudeAngle, az = e.azimuthAngle;
@@ -24,7 +24,11 @@ export class Pen {
     on('pointerup', e => this.up(e)); on('pointercancel', e => this.up(e, true));
     on('pointerleave', e => { if (!this.pts.has(e.pointerId)) h.hover?.(null); });
     on('contextmenu', e => e.preventDefault());
-    for (const n of ['touchstart', 'touchmove', 'gesturestart', 'gesturechange']) on(n, e => { if (e.cancelable) e.preventDefault(); }, { passive: false });
+    for (const n of ['touchstart', 'touchmove', 'gesturestart', 'gesturechange']) on(n, e => { if (e.cancelable) e.preventDefault(); if (e.touches) { if (n === 'touchstart') clearTimeout(this.endT); this.settle(real(e), n === 'touchstart'); } }, { passive: false });
+    // The browser's own list of fingers on the glass is the truth. The end of a touch is not always reported to us (system gestures, a palm
+    // that gets ignored), and a finger that is no longer there must not turn the next single finger into "two fingers".
+    const real = e => [...e.touches].filter(t => t.touchType !== 'stylus' && el.contains(t.target));
+    for (const n of ['touchend', 'touchcancel']) on(n, e => { const now = real(e); clearTimeout(this.endT); this.endT = setTimeout(() => this.settle(now), 80); });
     on('wheel', e => { e.preventDefault(); if (this.o.lock) return; const r = el.getBoundingClientRect(), z = e.ctrlKey || e.metaKey;
       h.panStart?.(); h.pan?.({ dx: z ? 0 : -e.deltaX, dy: z ? 0 : -e.deltaY, scale: z ? Math.exp(-e.deltaY * .01) : 1, rot: 0, cx: e.clientX - r.left, cy: e.clientY - r.top, n: 0 }); h.panEnd?.({ vx: 0, vy: 0 }); }, { passive: false });
     // If the app is hidden or loses focus mid-stroke, finish the stroke instead of losing it.
@@ -43,9 +47,21 @@ export class Pen {
     this.mode = null; this.drawId = null; this.pts.clear();
   }
   touches() { return [...this.pts.values()].filter(p => p.type === 'touch' && !p.dead); }
+  settle(real, fresh) {
+    const mine = [...this.pts.values()].filter(p => p.type === 'touch'); if (mine.length <= real.length) return;
+    const gone = new Set(mine), r = this.el.getBoundingClientRect(); for (const t of real) { let best = null, d = 1e9; for (const p of gone) { const q = Math.hypot(t.clientX - r.left - p.x, t.clientY - r.top - p.y); if (q < d) { d = q; best = p; } } gone.delete(best); }
+    for (const p of gone) this.pts.delete(p.id);
+    if (this.mode === 'draw' && !this.pts.has(this.drawId)) { clearTimeout(this.holdT); this.mode = null; this.drawId = null; this.h.end?.(this.last); }
+    const e = this.lastDown, left = mine.filter(p => !gone.has(p));
+    if (fresh && left.length === 1 && e?.pointerId === left[0].id && this.mode !== 'draw') { if (this.mode === 'hold') this.h.holdEnd?.(this.last); this.stopPan(); this.mode = null; this.session = null; this.pts.delete(e.pointerId); this.down(e); return; }
+    if (this.touches().length) { this.base = this.centre(); return; }
+    clearTimeout(this.holdT); if (this.mode === 'hold') this.h.holdEnd?.(this.last); this.stopPan(); if (this.mode !== 'draw') this.mode = null; this.session = null;
+  }
   down(e) {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
-    // A second "down" for a pointer that never reported "up" means events were lost; start clean.
+    this.lastDown = e;
+    // A second "down" for a pointer that never reported "up" means events were lost; keep what was drawn and start clean.
+    const was = this.mode === 'draw' ? this.pts.get(this.drawId)?.type : null; if (this.mode === 'draw' && (e.pointerId === this.drawId || (was === 'pen' && e.pointerType === 'pen'))) { clearTimeout(this.holdT); this.mode = null; this.drawId = null; this.h.end?.(this.last); }
     if (this.pts.has(e.pointerId)) this.pts.delete(e.pointerId);
     if (e.isPrimary && this.pts.size && e.pointerType === 'touch' && !this.touches().some(t => t.t > e.timeStamp - 4000)) { for (const [k, p] of this.pts) if (p.type === 'touch') this.pts.delete(k); if (this.mode !== 'draw') this.mode = null; }
     this.rect = this.el.getBoundingClientRect();
@@ -117,8 +133,8 @@ export class Pen {
     if (this.o.lock || this.near(e.timeStamp)) { this.base = this.centre(); if (!this.o.lock && far > 12) { for (const p of this.touches()) p.dead = true; this.stopPan(); this.mode = null; } return; }
     if (this.mode === 'maybe') { if (far > 6 && this.o.one) { this.slack = false; this.mode = 'pan'; this.base = this.centre(); } return; }
     const b = this.base, c = this.centre(); if (!b || !c) return;
-    if (b.n !== c.n) { this.base = c; return; }
-    if (c.n < 2 && !this.o.one) return;
+    if (b.n !== c.n) { this.base = c; if (!this.o.one) this.slack = true; return; }
+    if (c.n !== 2 && !this.o.one) return;
     // two fingers have to mean it: a tap to undo, or a hand settling, must not nudge the page
     if (this.slack) { if (Math.hypot(c.cx - b.cx, c.cy - b.cy) < 12 && Math.abs(c.d - b.d) < 16) return; this.slack = false; this.base = c; return; }
     let rot = c.a - b.a; if (rot > Math.PI) rot -= 2 * Math.PI; if (rot < -Math.PI) rot += 2 * Math.PI;

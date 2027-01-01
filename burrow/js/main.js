@@ -13,6 +13,8 @@ import * as J from './journal.js';
 import * as P from './pages.js';
 import * as F from './folder.js';
 import { guide } from './guide.js';
+import { keepFresh } from '../../kit/fresh.js';
+import { VERSION } from './version.js';
 
 const root = document.getElementById('app'); let ed = null, view = { tab: 'all', folder: null, sort: prefs.get('sort', 'opened') };
 const app = { searchSheet, bookSheet, settings, openBook: b => openBook(b) };
@@ -101,7 +103,7 @@ export async function settings(tab = 'backup') {
     else if (t === 'pen') box.replaceChildren(row('Write with a finger', 'Off means only the Pencil writes. Fingers scroll, zoom and tap', toggle(prefs.get('fingerWrites', false), v => { prefs.set('fingerWrites', v); if (ed) ed.pen.o.finger = v ? 'on' : 'off'; })), row('Pencil found', prefs.get('penSeen', false) ? 'Palm rejection is on' : 'Touch the page with your Pencil to turn on palm rejection', prefs.get('penSeen', false) ? h('button.k-btn', { onclick: () => { prefs.set('penSeen', false); if (ed) ed.pen.o.penSeen = false; show('pen'); } }, 'Reset') : h('span')), h('h3', 'Apple Pencil Pro'), row('Pressure, tilt and hover', 'Pressure and tilt change the line. Hovering shows the size of the tip', h('span.k-note', 'On')), row('Barrel roll', ed?.pen.rollSeen || prefs.get('roll') ? 'Working. The Italic nib turns as you roll the Pencil' : 'The Italic nib can follow the roll of your Pencil, but iPadOS keeps this off for web apps. To try it: Settings, Apps, Safari, Advanced, Feature Flags, then turn on “Expose Apple Pencil rotation for twist PointerEvent Property”, and reopen Burrow', h('span.k-note', ed?.pen.rollSeen || prefs.get('roll') ? 'On' : 'Off')), row('Squeeze and double-tap', 'Apple does not pass these to web apps, so Burrow cannot use them. Tapping the eraser twice in the toolbar switches back to your last tool instead', h('span.k-note', 'Not available')));
     else box.replaceChildren(h('dl.help', ...[['Undo and redo', 'Tap with two fingers to undo, three to redo.'], ['Move around', 'Scroll with one finger and pinch to zoom. Fingers never write. Tap the lock at the top to keep the page still.'], ['Clean lines and shapes', 'Draw a line, circle, box or arrow and hold still at the end. Keep holding and drag to adjust it.'], ['Change a colour or width', 'Tap the selected dot again.'], ['Select', 'Circle things with the Select tool, or press and hold with a finger.'], ['Tape', 'Cover an answer with tape. Tap it to look underneath.'], ['Handwriting to text', 'Choose Text, tap the page, and write in the box with your Pencil. iPadOS turns it into typed text (Scribble).'], ['Recording', 'Tap the microphone and keep writing. When you play it back, tap any word to hear what was said as you wrote it.'], ['Lost something?', 'Undo first. Then look in ⋯, Earlier versions, in Pages, Deleted, and in the Trash.']].flatMap(([a, b]) => [h('dt', a), h('dd', b)])), row('Getting started notebook', '', h('button.k-btn', { onclick: async () => { o.close(); openBook(await guide()); } }, 'Open a new copy')), h('p.k-note', { style: { marginTop: '14px' } }, 'Burrow uses pdf.js (Apache 2.0) and pdf-lib (MIT).'));
   };
-  o = sheet({ title: 'Settings', cls: 'tall', body: h('div', seg([['backup', 'Backup'], ['pen', 'Pencil'], ['pc', 'On a computer'], ['help', 'Help']], tab, show), box), onClose: () => library.draw?.() }); show(tab); return o;
+  o = sheet({ title: 'Settings', cls: 'tall', body: h('div', seg([['backup', 'Backup'], ['pen', 'Pencil'], ['pc', 'On a computer'], ['help', 'Help']], tab, show), box, h('p.k-note.ver', 'Burrow version ' + VERSION)), onClose: () => library.draw?.() }); show(tab); return o;
 }
 
 // ---- start -------------------------------------------------------------------------------------------
@@ -116,9 +118,13 @@ export async function settings(tab = 'backup') {
   Y.setPdfMaker(b => PDF.exportPdf(b)); document.documentElement.dataset.ready = '1';
   addEventListener('dragover', e => e.preventDefault()); addEventListener('drop', e => { e.preventDefault(); const f = [...e.dataTransfer.files]; if (!f.length) return; if (ed && /^image/.test(f[0].type)) ed.addPicture(f[0]); else importFiles(null, f); });
   addEventListener('paste', e => { const f = [...(e.clipboardData?.files || [])].find(x => /^image/.test(x.type)); if (!ed || anyOpen() || /INPUT|TEXTAREA/.test(e.target.tagName)) return; if (f) { e.preventDefault(); ed.addPicture(f); return; } const t = e.clipboardData?.getData('text/plain'); if (t?.trim() && !ed.hasClip()) { e.preventDefault(); ed.pasteText(t); } });
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').then(r => { const tell = w => w?.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) toast('A new version of Burrow is ready. It will be used next time you open it.', { ms: 5000 }); }); r.addEventListener('updatefound', () => tell(r.installing)); setInterval(() => r.update().catch(() => {}), 36e5); navigator.serviceWorker.ready.then(x => setTimeout(() => x.active?.postMessage('fill'), 4000)); }).catch(() => {});
+  keepFresh('Burrow', VERSION, { busy: () => !!(anyOpen() || document.querySelector('.study,.player,.present') || audio.recording() || Y.state.state === 'syncing' || (ed && (ed.undoS.length || ed.redoS.length || ed.edit || ed.sel))), save: () => stay() });
+  navigator.serviceWorker?.ready.then(x => setTimeout(() => x.active?.postMessage('fill'), 4000));
 })();
-const leave = () => { if (ed) { ed.commitText(); ed.pen.release(); if (ed.pen.rollSeen) prefs.set('roll', true); } S.flush().then(() => { if (document.hidden) Y.sync(); }); };
+// Remembers which page is open, so the notebook comes back there even if iPadOS closes the app.
+const mark = async () => { const id = ed?.book.pages[ed.cur()]?.id; if (id && id !== ed.book.last) { ed.book.last = id; await S.saveBook(ed.book, { quiet: true }); } };
+const stay = async () => { if (ed) { ed.commitText(); ed.pen.release(); } await mark().catch(() => {}); return S.flush(); };
+const leave = () => { mark().catch(() => {}); if (ed) { ed.commitText(); ed.pen.release(); if (ed.pen.rollSeen) prefs.set('roll', true); } S.flush().then(() => { if (document.hidden) Y.sync(); }); };
 document.addEventListener('visibilitychange', () => { if (document.hidden) leave(); else { S.flush(); Y.soon(1200); } }); addEventListener('pagehide', leave);
 addEventListener('error', e => console.error('error', e.message)); addEventListener('unhandledrejection', e => console.error('unhandled', e.reason?.message || e.reason));
 Object.assign(window, { __S: S, __Y: Y, __app: { openBook, library, closeBook, backupFile, restore, importFiles, settings, get ed() { return ed; } } });
