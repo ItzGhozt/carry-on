@@ -29,7 +29,7 @@ export class Editor {
     if (mouse.matches && !prefs.get('tools') && !prefs.get('penSeen')) this.T.tool = 'text'; // with a mouse, start by typing
     if (!TOOLS.some(x => x[0] === this.T.tool) || ['image', 'sticker'].includes(this.T.tool)) this.T.tool = 'pen';
     this.build(); this.layout(); this.fit(); const at = book.pages.findIndex(p => p.id === book.last); if (at > 0) this.goto(at, false);
-    this.pen = new Pen(this.desk, this.handlers(), { penSeen: prefs.get('penSeen', false), finger: prefs.get('finger', 'auto') });
+    this.pen = new Pen(this.desk, this.handlers(), { penSeen: prefs.get('penSeen', false), finger: prefs.get('fingerWrites', false) ? 'on' : 'off', lock: prefs.get('lock', false) }); this.syncButtons();
     this.ro = new ResizeObserver(() => this.resized()); this.ro.observe(this.desk); this.keys = e => this.key(e); addEventListener('keydown', this.keys);
     this.desk.addEventListener('contextmenu', e => { if (e.pointerType === 'touch' || e.pointerType === 'pen' || this.read) return; const r = this.desk.getBoundingClientRect(); this.pen.release(); this.holdMenu({ x: e.clientX - r.left, y: e.clientY - r.top }); }); this.desk.addEventListener('dblclick', e => { if (this.T.tool !== 'lasso' || this.read) return; const r = this.desk.getBoundingClientRect(), [wx, wy] = this.toWorld(e.clientX - r.left, e.clientY - r.top), pv = this.pageAt(wx, wy); if (pv?.page) { this.pickTool('text'); this.textAt(pv, { x: wx - pv.l.x, y: wy - pv.l.y }); } });
     this.vv = () => this.keyboard(); visualViewport?.addEventListener('resize', this.vv);
@@ -43,7 +43,7 @@ export class Editor {
   build() {
     const b = (icon, label, on, cls = '') => h('button.tb', { class: cls, 'aria-label': label, title: label, onclick: on }, svg(I[icon]));
     this.btn = {}; const tools = TOOLS.map(([k, l]) => this.btn[k] = b(k, l, e => this.pickTool(k, e.currentTarget), 'tool'));
-    this.top = h('div.ed-top', b('back', 'Library', () => this.close()), this.btn.side = b('side', 'Sidebar', () => this.setSide(!this.sideOn)), this.btn.pages = b('pages', 'Pages', () => this.f.pages(this)), h('div.tools', tools), h('div.right', this.btn.undo = b('undo', 'Undo', () => this.undo()), this.btn.redo = b('redo', 'Redo', () => this.redo()), this.btn.mic = b('mic', 'Record audio', () => this.f.audio?.toggle(this)), this.btn.read = b('read', 'Reading mode', () => this.setRead(!this.read)), this.btn.add = b('addpage', 'Add page', e => this.f.addMenu(this, e.currentTarget)), this.btn.more = b('more', 'More', e => this.f.more(this, e.currentTarget))));
+    this.top = h('div.ed-top', b('back', 'Library', () => this.close()), this.btn.side = b('side', 'Sidebar', () => this.setSide(!this.sideOn)), this.btn.pages = b('pages', 'Pages', () => this.f.pages(this), 'pgs'), h('div.tools', tools), h('div.right', this.btn.undo = b('undo', 'Undo', () => this.undo()), this.btn.redo = b('redo', 'Redo', () => this.redo()), this.btn.lock = b('unlock', 'Lock the page', () => this.setLock(!this.pen.o.lock)), this.btn.mic = b('mic', 'Record audio', () => this.f.audio?.toggle(this)), this.btn.read = b('read', 'Reading mode', () => this.setRead(!this.read)), this.btn.add = b('addpage', 'Add page', e => this.f.addMenu(this, e.currentTarget)), this.btn.more = b('more', 'More', e => this.f.more(this, e.currentTarget))));
     this.opts = h('div.ed-opts'); this.world = h('div.world'); this.detail = h('canvas.detail'); this.live = h('canvas.live'); this.sel = null; this.over = h('div.over'); this.badge = h('button.badge', { onclick: () => this.f.pages(this) }); this.addEl = h('button.addpg', { onclick: () => this.addAfterLast() }, svg(I.plus), 'Add a page'); this.world.append(this.detail, this.addEl);
     this.desk = h('div.desk', this.world); this.stage = h('div.stage', this.desk, this.live, this.over, this.tabsEl = h('div.stabs', { hidden: true }), this.badge, this.cursor = h('div.cursor')); this.sideEl = h('nav.side', { hidden: true, 'aria-label': 'Sections and pages' }); this.warn = h('div.ed-warn', { hidden: true }); this.root.replaceChildren(h('div.ed', this.top, this.opts, this.warn, h('div.ed-main', this.sideEl, this.stage))); this.sideOn = prefs.get('side', mouse.matches && innerWidth > 1000); this.sideEl.hidden = !this.sideOn; this.btn.side.classList.toggle('on', this.sideOn); this.lctx = this.live.getContext('2d'); this.renderOpts(); this.syncButtons();
   }
@@ -122,7 +122,7 @@ export class Editor {
   }
   async step(from, to, key) { this.commitText(); this.drop(); const e = from.pop(); if (!e) return; to.push(e); let n = -1; for (const c of e) { const p = await S.getPage(c.id); if (!p) continue; p.items = c[key]; S.touch(p); this.f.thumbStale?.(c.id); const v = this.pv.get(c.id); if (v) { v.page = p; await PDF.loadBitmaps(p.items); this.draw(v); } n = this.L.findIndex(l => l.id === c.id); } if (n >= 0) { const l = this.L[n], [, H] = this.size(), top = this.v.y + l.y * this.v.s; if (top > H - 60 || top + l.h * this.v.s < 60) this.goto(n); } this.syncButtons(); }
   undo() { return this.step(this.undoS, this.redoS, 'before'); } redo() { return this.step(this.redoS, this.undoS, 'after'); }
-  syncButtons() { this.btn.undo.disabled = !this.undoS.length; this.btn.redo.disabled = !this.redoS.length; for (const [k] of TOOLS) this.btn[k].classList.toggle('on', !this.read && this.T.tool === k); this.btn.read.classList.toggle('on', this.read); this.root.firstChild?.classList.toggle('reading', this.read); }
+  syncButtons() { this.btn.undo.disabled = !this.undoS.length; this.btn.redo.disabled = !this.redoS.length; for (const [k] of TOOLS) this.btn[k].classList.toggle('on', !this.read && this.T.tool === k); this.btn.read.classList.toggle('on', this.read); const lk = !!this.pen?.o.lock, L = this.btn.lock; if (L.classList.contains('on') !== lk || !L.dataset.set) { L.dataset.set = 1; L.classList.toggle('on', lk); L.replaceChildren(svg(I[lk ? 'lock' : 'unlock'])); L.title = lk ? 'Unlock the page' : 'Lock the page'; L.setAttribute('aria-label', L.title); } this.root.firstChild?.classList.toggle('reading', this.read); }
   save() { prefs.set('tools', this.T); }
   pageChanged() { this.layout(); this.lastN = -1; const f = this.fitScale(); if (Math.abs(f - (this.fitS || f)) > .001) { const k = f / this.fitS; this.fitS = f; const n = this.cur(); this.v.s *= k; this.goto(n); } this.apply(); this.settle(0); }
   reload() { for (const p of this.pv.values()) if (!S.unsavedPages().includes(p.page)) S.getPage(p.id).then(pg => { if (pg && pg !== p.page && !p.gone) { p.page = pg; PDF.loadBitmaps(pg.items).then(() => this.draw(p)); } }); const b = S.lib.books.get(this.book.id); if (b && b !== this.book) { Object.assign(this.book, b); S.lib.books.set(b.id, this.book); this.pageChanged(); } }
@@ -131,6 +131,7 @@ export class Editor {
     this.commitText(); if (this.read) this.setRead(false); if (k === 'image') { this.insertPicture(el); return; } if (k === 'sticker') { stickerBox(this, el); return; }
     if (this.T.tool === k && this.prev && k === 'eraser') k = this.prev; else if (this.T.tool !== k) this.prev = this.T.tool; if (k !== 'lasso') this.drop(); this.T.tool = k; this.save(); this.renderOpts(); this.syncButtons(); this.pen?.h.hover(null);
   }
+  setLock(on) { cancelAnimationFrame(this.fling); this.pen.lock(on); prefs.set('lock', on); this.syncButtons(); this.settle(); toast(on ? 'Page locked. It stays exactly here until you tap the lock again.' : 'Page unlocked. Fingers scroll and zoom again.'); }
   setRead(on) { this.commitText(); this.drop(); this.read = on; this.renderOpts(); this.syncButtons(); if (on) toast('Reading mode: scroll with Pencil or finger, tap links and tape'); }
   renderOpts() {
     const k = this.T.tool, t = this.T[k], o = this.opts, up = () => { this.save(); this.renderOpts(); this.edit && this.styleEdit(); }; o.replaceChildren(); o.hidden = this.read; if (this.read) return;
@@ -149,9 +150,9 @@ export class Editor {
   }
   handlers() {
     return {
-      allow: () => !this.read && !this.blockFinger, penSeen: () => { prefs.set('penSeen', true); if (prefs.get('finger', 'auto') === 'auto') toast('Apple Pencil found. Fingers now scroll, and the Pencil writes.', { ms: 4200 }); },
+      allow: () => !this.read && !this.blockFinger, penSeen: () => prefs.set('penSeen', true),
       start: s => this.start(s), move: (p, q) => this.move(p, q), end: s => this.end(s), cancel: () => this.cancel(),
-      panStart: () => { cancelAnimationFrame(this.fling); }, pan: d => { const v = this.v, s = clamp(v.s * d.scale, this.fitScale() * .5, 9), k = s / v.s; v.x = d.cx - (d.cx - v.x) * k + d.dx; v.y = d.cy - (d.cy - v.y) * k + d.dy; v.s = s; this.apply(); this.settle(220); }, panEnd: e => this.glide(e),
+      panStart: () => { cancelAnimationFrame(this.fling); if (!this.pen.fingerDraws && !this.pen.o.penSeen && !this.read && !mouse.matches && !prefs.get('fingerTip')) { prefs.set('fingerTip', true); toast('Fingers only move the page. Your Pencil writes. You can change this in Settings.', { ms: 4200 }); } }, pan: d => { const v = this.v, s = clamp(v.s * d.scale, this.fitScale() * .5, 9), k = s / v.s; v.x = d.cx - (d.cx - v.x) * k + d.dx; v.y = d.cy - (d.cy - v.y) * k + d.dy; v.s = s; this.apply(); this.settle(220); }, panEnd: e => this.glide(e),
       tap: (n, p) => { if (n === 2) this.undo(); else if (n === 3) this.redo(); else if (n === 1) this.tap(p); },
       hold: s => { if (this.act?.moved) return false; this.holdMenu(s); return true; }, hover: s => this.hover(s),
     };
@@ -168,7 +169,7 @@ export class Editor {
   }
   move(pts, pred) {
     const A = this.act; if (!A || A.none) return; const last = pts[pts.length - 1]; if (Math.hypot(last.x - A.sx, last.y - A.sy) > 6) A.moved = true;
-    if (A.pan) { this.v.x += last.x - A.pan.x; this.v.y += last.y - A.pan.y; A.pan = last; this.apply(); this.settle(); return; } if (A.laser) { for (const s of pts) this.laser(s); return; }
+    if (A.pan) { if (!this.pen.o.lock) { this.v.x += last.x - A.pan.x; this.v.y += last.y - A.pan.y; this.apply(); this.settle(); } A.pan = last; return; } if (A.laser) { for (const s of pts) this.laser(s); return; }
     const q = pts.map(s => this.pt(s, A.pv.l)), e = q[q.length - 1];
     if (A.ink) { if (A.snap) { this.adjustSnap(e); return; } for (const s of q) A.ink.add(s); A.pred = pred?.length ? pred.map(s => this.pt(s, A.pv.l)) : null; if (!A.still || Math.hypot(last.x - A.still.x, last.y - A.still.y) > 5) this.armSnap(last); this.paintLive(); }
     else if (A.box) { A.item = this.boxItem(A, e); this.paintLive(); } else if (A.before) { let f = A.lastP || A; for (const s of q) { this.rub(A, f, s); f = s; } A.lastP = f; this.showRub(last); } else if (A.path) { for (const s of q) A.path.push([s.x, s.y]); this.paintLive(); }

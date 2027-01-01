@@ -62,4 +62,4 @@
 .k-two { display:flex; gap:8px; } .keys { display:grid; grid-template-columns:auto 1fr; gap:7px 18px; } .keys dt,.keys dd { margin:0; font-size:15px; } .cstyles small { display:block; margin-top:5px; font-size:13px; } .present .side,.present .stabs { display:none; }
 @media (hover:hover) and (pointer:fine) { .tb:hover:not(.on),.sd-pg:hover,.sd-sec:hover,.sd-book:hover,.sd-add button:hover,.k-menu button:hover,.selbar button:hover { background:var(--fill); } .bk:hover .cover { transform:translateY(-2px); } .cover { transition:transform .12s; } .desk.typing { cursor:text; } .ed-top .tb,.chip { cursor:pointer; } }
 @media (max-width:899px) { .side { position:absolute; left:0; top:0; bottom:0; width:280px; box-shadow:0 0 30px rgba(0,0,0,.25); } }
-@media (max-width:780px) { .ed-top .tb { width:37px; } }
+@media (max-width:780px) { .ed-top .tb { width:37px; } .ed-top .pgs { display:none; } } /* the page count opens the same view */

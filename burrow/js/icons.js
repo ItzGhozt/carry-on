@@ -1,5 +1,6 @@
 // One drawn icon set: 24-unit grid, single line weight.
 export const I = {
+  lock: '<rect x="5.5" y="10.500" width="13" height="9.500" rx="2.200"/><path d="M8.500 10.500V8a3.500 3.500 0 017 0v2.500"/>', unlock: '<rect x="5.500" y="10.500" width="13" height="9.500" rx="2.200"/><path d="M8.500 10.500V7.500a3.500 3.500 0 016.700-1.400"/>',
   side: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M9.5 4.5v15M6 8.5h1M6 11.5h1"/>',
   back: '<path d="M14.5 5L8 12l6.5 7"/>', plus: '<path d="M12 5v14M5 12h14"/>', more: '<circle cx="5.5" cy="12" r=".9" fill="currentColor"/><circle cx="12" cy="12" r=".9" fill="currentColor"/><circle cx="18.5" cy="12" r=".9" fill="currentColor"/>',
   undo: '<path d="M8.5 5L4.5 9l4 4"/><path d="M5 9h8.5a5.5 5.5 0 010 11H9"/>', redo: '<path d="M15.5 5l4 4-4 4"/><path d="M19 9h-8.500a5.500 5.500 0 000 11H15"/>',
