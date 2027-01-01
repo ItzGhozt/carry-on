@@ -19,6 +19,9 @@ Videos are copied into the app's own storage on the iPad. Nothing is uploaded.
 # Spin (`/spin/`)
 A record player for the song playing in Spotify.
 
+- **Widget:** web apps cannot make Home Screen widgets, so `spin/widget.js` runs in the free Scriptable app.
+  In Spin open Settings, *Home Screen widget*, and follow the steps there. *Copy widget* fills in your Spotify client ID.
+
 # Burrow (`/burrow/`)
 Handwritten notes and typed notes in leather travel journals. Works offline.
 

@@ -170,7 +170,7 @@
   .btn { display:inline-flex; align-items:center; justify-content:center; min-height:46px; padding:0 22px; border-radius:23px; font-weight:600; font-size:16px; }
   .btn-main { background:var(--sage); color:var(--sageInk); }
   .btn-ghost { background:rgba(255,255,255,.08); }
-  .btn:active { opacity:.75; }
+  .btn:active { opacity:.75; } .btn[disabled] { opacity:.4; }
   .row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-top:14px; }
   .opt { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:14px 0; border-top:1px solid rgba(255,255,255,.08); font-size:16px; }
   .opt small { display:block; color:var(--muted); font-size:13px; margin-top:2px; }
@@ -283,7 +283,8 @@
   <div class="card">
     <div class="setup">
       <h2>Almost done</h2>
-      <p>Spotify sent you back to Safari instead of the Spin app. Copy this code, open Spin from your Home Screen, tap <b>Connect Spotify</b>, then paste it under “Paste the code”. It works for about 10 minutes.</p>
+      <p id="handoffText">Spotify sent you back to Safari instead of the Spin app. Copy this code, open Spin from your Home Screen, tap <b>Connect Spotify</b>, then paste it under “Paste the code”. It works for about 10 minutes.</p>
+      <div class="row" id="handoffApp" style="display:none"><a class="btn btn-main" id="openScriptable" style="text-decoration:none">Open Scriptable</a></div>
       <div class="row"><code id="handoffCode" style="font-size:16px;padding:10px 12px"></code><button class="btn btn-main" id="copyCode">Copy code</button></div>
     </div>
   </div>
@@ -298,7 +299,28 @@
       <div class="opt"><div>Keep screen on<small>Stops the iPad from locking while Spin is open.</small></div><button class="switch" id="awakeSw" role="switch" aria-checked="false" aria-label="Keep screen on"></button></div>
       <div class="opt"><div>Hide controls when idle<small>The player bar fades after a few seconds. Tap anywhere to bring it back.</small></div><button class="switch" id="idleSw" role="switch" aria-checked="true" aria-label="Hide controls when idle"></button></div>
       <div class="opt"><div id="acctLine">Spotify<small id="acctSub"></small></div><button class="btn btn-ghost" id="acctBtn" style="min-height:38px;font-size:14px"></button></div>
+      <div class="opt"><div>Home Screen widget<small>Your record on the Home Screen, through the free Scriptable app.</small></div><button class="btn btn-ghost" id="widgetBtn" style="min-height:38px;font-size:14px">Set up</button></div>
       <p class="note" style="margin-top:18px">To install: in Safari tap Share, then Add to Home Screen. Album art and track details come from Spotify, or from Apple’s album search when Spotify isn’t connected.</p>
+    </div>
+  </div>
+</div>
+
+<!-- Home Screen widget, which iPadOS only allows from a real app, so it runs in Scriptable -->
+<div class="panel" id="widgetP">
+  <div class="card" style="width:min(680px,100%)">
+    <button class="ib close" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6.4 5 12 10.6 17.6 5 19 6.4 13.4 12 19 17.6 17.6 19 12 13.4 6.4 19 5 17.6 10.6 12 5 6.4z"/></svg></button>
+    <div class="setup">
+      <h2>Home Screen widget</h2>
+      <p>iPadOS lets only apps from the App Store make widgets, so this one runs inside Scriptable, which is free.</p>
+      <ol>
+        <li>Get <b>Scriptable</b> from the App Store.<br><a class="btn btn-ghost" href="https://apps.apple.com/app/scriptable/id1405459188" target="_blank" rel="noopener" style="min-height:34px;padding:0 14px;font-size:14px;margin-top:6px;text-decoration:none;color:inherit">Open the App Store</a></li>
+        <li>Copy the widget.<br><button class="btn btn-main" id="copyWidget" style="min-height:38px;padding:0 18px;font-size:14px;margin-top:6px">Copy widget</button></li>
+        <li>In Scriptable tap <b>+</b>, then touch and hold the empty page and tap <b>Paste</b>. Name it Spin.</li>
+        <li>Tap the <b>play</b> button and choose <b>Connect Spotify</b>. Safari opens, then brings you back.</li>
+        <li>On your Home Screen add a <b>Scriptable</b> widget. Touch and hold it, tap <b>Edit Widget</b>, and choose <b>Spin</b> as the script.</li>
+      </ol>
+      <p class="note err" id="widgetErr"></p>
+      <p class="note">The record does not turn in a widget, and iPadOS decides when widgets refresh, so a new song can take a few minutes to appear. Tap the widget to open the song in Spotify.</p>
     </div>
   </div>
 </div>
@@ -370,6 +392,14 @@ async function handleRedirect() {
   const code = u.searchParams.get('code'), err = u.searchParams.get('error'), state = u.searchParams.get('state');
   if (!code && !err) return false;
   history.replaceState(null, '', REDIRECT);
+  const w = /^w\.([0-9a-z]+)\.(.+)$/i.exec(state || ''); // the Home Screen widget is signing in, not Spin: hand the answer to Scriptable, and only there
+  if (w) {
+    let back = ''; try { back = decodeURIComponent(w[2]); } catch {} const ok = /^scriptable:\/\/\/run[/?]/.test(back);
+    $('handoffText').textContent = err ? 'Spotify sign-in was cancelled. Run the script in Scriptable to try again.' : ok ? 'Go back to Scriptable to finish. If nothing happens, copy this code, run the script again and choose “Use copied code”.' : 'Copy this code, run the script in Scriptable again and choose “Use copied code”.';
+    $('handoffCode').parentNode.style.display = err ? 'none' : ''; $('handoffCode').textContent = code || ''; $('handoffApp').style.display = ok && !err ? '' : 'none';
+    if (ok && !err) { const to = back + (back.includes('?') ? '&' : '?') + 'code=' + encodeURIComponent(code) + '&state=' + w[1]; $('openScriptable').href = to; if (!window.noHandoff) location.href = to; }
+    openPanel('handoff'); return true;
+  }
   if (err) { showSetup(err === 'access_denied' ? 'Spotify sign-in was cancelled.' : 'Spotify said: ' + err); return true; }
   const pk = store.get('pkce');
   if (!pk) { // came back in a different browser (e.g. Safari instead of the Home Screen app)
@@ -761,6 +791,13 @@ $('pasteBtn').onclick = async () => {
   catch (e) { $('setupErr').textContent = e.message === 'no-verifier' ? 'Tap Connect Spotify again first, then sign in.' : 'That code didn’t work (they expire after about 10 minutes). Tap Connect Spotify and try again.'; }
 };
 $('skipSetup').onclick = () => { store.set('mode', 'manual'); closePanel('setup'); start(); $('searchBtn').click(); };
+let widgetCode = '';
+$('widgetBtn').onclick = () => {
+  closePanel('settingsP'); openPanel('widgetP'); const id = store.get('clientId') || BUILT_IN_CLIENT_ID; $('widgetErr').textContent = id ? '' : 'Connect Spotify in Spin first. The widget uses the same Spotify app.'; $('copyWidget').disabled = true;
+  // fetched now, because copying has to happen right when the button is tapped
+  if (id) fetch('widget.js').then(r => r.ok ? r.text() : Promise.reject()).then(t => { widgetCode = t.replace("const CLIENT_ID = ''", `const CLIENT_ID = '${id}'`).replace(/const HOME = '[^']*'/, `const HOME = '${REDIRECT}'`); $('copyWidget').disabled = false; }).catch(() => { $('widgetErr').textContent = 'The widget could not be loaded. Check the internet and open this again.'; });
+};
+$('copyWidget').onclick = async () => { try { await navigator.clipboard.writeText(widgetCode); toast('Copied. Now paste it in Scriptable.'); } catch { $('widgetErr').textContent = 'Copying did not work. Open Spin in Safari and try there.'; } };
 $('menuBtn').onclick = () => { renderSettings(); openPanel('settingsP'); };
 function renderSettings() {
   const sp = mode() === 'spotify';
